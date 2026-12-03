@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
-import { formatRupees, toDecimal } from '../../common/utils/money.util';
+import { toDecimal } from '../../common/utils/money.util';
+import { moneyParam } from './message-params';
 import { pdfDate } from '../../common/pdf/document-pdf.util';
 import { EnqueueInput } from './messaging.service';
 import { REMINDER_EVENTS } from './messaging.constants';
@@ -43,7 +44,7 @@ export function invoiceIssuedMessage(
     recipient: { type: 'customer', id: invoice.customerId },
     params: {
       invoiceNumber: invoice.invoiceNumber,
-      total: formatRupees(invoice.total),
+      total: moneyParam(invoice.total),
       dueDate: pdfDate(invoice.dueDate) || 'on receipt',
     },
     attachment: {
@@ -68,7 +69,7 @@ export function invoiceCancelledMessage(
     recipient: { type: 'customer', id: invoice.customerId },
     params: {
       invoiceNumber: invoice.invoiceNumber,
-      total: formatRupees(invoice.total),
+      total: moneyParam(invoice.total),
     },
     createdBy: userId,
     requireSent: {
@@ -99,9 +100,9 @@ export function paymentReceivedMessage(
     docId: payment.id,
     recipient: { type: 'customer', id: payment.customerId },
     params: {
-      amount: formatRupees(payment.amount),
+      amount: moneyParam(payment.amount),
       receiptNumber: number,
-      balance: formatRupees(customerBalanceAfter),
+      balance: moneyParam(customerBalanceAfter),
     },
     attachment: {
       renderer: 'receipt',
@@ -154,7 +155,7 @@ export function poIssuedMessage(
     recipient: { type: 'vendor', id: po.vendorId },
     params: {
       poNumber: po.poNumber,
-      total: formatRupees(po.total),
+      total: moneyParam(po.total),
       expectedDate: pdfDate(po.expectedDate) || 'as agreed',
     },
     attachment: {
@@ -249,7 +250,7 @@ export function remittanceMessage(input: {
     docId,
     recipient: { type: 'vendor', id: input.vendorId },
     params: {
-      amount: formatRupees(cash.plus(creditTotal)),
+      amount: moneyParam(cash.plus(creditTotal)),
       reference,
     },
     lookups: { billNumbers: { param: 'bills', ids: billIds } },
@@ -346,7 +347,7 @@ export function reminderMessage(
     recipient: { type: 'customer', id: invoice.customerId },
     params: {
       invoiceNumber: invoice.invoiceNumber,
-      balance: formatRupees(invoice.balance),
+      balance: moneyParam(invoice.balance),
       dueDate: pdfDate(invoice.dueDate) || 'on receipt',
     },
     // The overdue reminder carries the invoice; the courtesy one is text only.
@@ -388,7 +389,7 @@ export function statementMessage(
     recipient: { type: 'customer', id: input.customerId },
     params: {
       period: window.label,
-      closingBalance: formatRupees(String(input.closingBalance)),
+      closingBalance: moneyParam(String(input.closingBalance)),
     },
     attachment: {
       renderer: 'statement',

@@ -2,11 +2,10 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { PartyLedgerService } from '../ledger/party-ledger.service';
 import { Customer } from './entities/customer.entity';
-import { Company } from '../companies/entities/company.entity';
-import { formatRupees } from '../../common/utils/money.util';
+import { formatMoney } from '../../common/utils/money.util';
+import { loadDocumentCompany } from '../../common/pdf/document-company';
 import {
   addressLines,
-  companyForPdf,
   DocumentPdfModel,
   joinDots,
   pdfDate,
@@ -53,32 +52,29 @@ export class CustomerStatementPdfService
       startDate,
       endDate,
     );
-    const [customer, company] = await Promise.all([
+    const [customer, issuer] = await Promise.all([
       this.dataSource
         .getRepository(Customer)
         .findOneBy({ id: customerId, companyId }),
-      this.dataSource.getRepository(Company).findOneByOrFail({ id: companyId }),
+      loadDocumentCompany(this.dataSource.manager, companyId),
     ]);
+    const money = (v: string | number) => formatMoney(issuer.currency, v);
     const rows: string[][] = [
-      [
-        pdfDate(startDate),
-        'Opening balance',
-        '',
-        '',
-        formatRupees(s.openingBalance),
-      ],
+      [pdfDate(startDate), 'Opening balance', '', '', money(s.openingBalance)],
       ...s.lines.map((l) => [
         pdfDate(l.date),
         l.label,
         l.reference ?? '',
-        formatRupees(l.amount),
-        formatRupees(l.balance),
+        money(l.amount),
+        money(l.balance),
       ]),
     ];
     return {
       kind: 'Statement',
       number: `${pdfDate(startDate)} – ${pdfDate(endDate)}`,
-      company: companyForPdf(company),
+      company: issuer.pdf,
+      currency: issuer.currency,
+      sheet: issuer.sheet,
       party: {
         label: 'Statement for',
         name: customer?.name ?? s.party?.name ?? '—',

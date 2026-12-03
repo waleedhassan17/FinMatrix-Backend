@@ -12,6 +12,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { documentSettingsFor } from '../../common/pdf/document-company';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -175,6 +176,10 @@ export class PayrollController {
       employeeId,
     );
     const company = await this.companyRepo.findOneByOrFail({ id: companyId });
+    const { sheet } = await documentSettingsFor(
+      this.companyRepo.manager,
+      company,
+    );
 
     const safe = (v: string) => v.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 60);
     res.setHeader('Content-Type', 'application/pdf');
@@ -182,6 +187,6 @@ export class PayrollController {
       'Content-Disposition',
       `inline; filename="Payslip_${safe(run.payPeriod)}_${safe(`${employee.firstName}_${employee.lastName}`)}.pdf"`,
     );
-    this.payslipPdf.render({ company, employee, run, item }).pipe(res);
+    this.payslipPdf.render({ company, employee, run, item, sheet }).pipe(res);
   }
 }

@@ -2,11 +2,10 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { PaymentsService } from './payments.service';
 import { Customer } from '../customers/entities/customer.entity';
-import { Company } from '../companies/entities/company.entity';
-import { formatRupees, toDecimal } from '../../common/utils/money.util';
+import { formatMoney, toDecimal } from '../../common/utils/money.util';
+import { loadDocumentCompany } from '../../common/pdf/document-company';
 import {
   addressLines,
-  companyForPdf,
   DocumentPdfModel,
   joinDots,
   methodLabel,
@@ -44,12 +43,13 @@ export class PaymentReceiptPdfService
     paymentId: string,
   ): Promise<DocumentPdfModel & { grandTotal: string }> {
     const p = await this.payments.getById(companyId, paymentId);
-    const [customer, company] = await Promise.all([
+    const [customer, issuer] = await Promise.all([
       this.dataSource
         .getRepository(Customer)
         .findOneBy({ id: p.customerId, companyId }),
-      this.dataSource.getRepository(Company).findOneByOrFail({ id: companyId }),
+      loadDocumentCompany(this.dataSource.manager, companyId),
     ]);
+    const money = (v: string) => formatMoney(issuer.currency, v);
     const number =
       p.paymentNumber || p.reference || `RCT-${p.id.slice(0, 8).toUpperCase()}`;
     const apps = p.applications ?? [];
@@ -67,9 +67,9 @@ export class PaymentReceiptPdfService
                 total !== undefined &&
                 balance !== null &&
                 balance !== undefined
-                  ? `Invoice total ${formatRupees(total)} · ${
+                  ? `Invoice total ${money(total)} · ${
                       toDecimal(balance).greaterThan('0.005')
-                        ? `${formatRupees(balance)} still owing`
+                        ? `${money(balance)} still owing`
                         : 'settled in full'
                     }`
                   : 'Applied to invoice',
@@ -87,7 +87,9 @@ export class PaymentReceiptPdfService
     return {
       kind: 'Payment receipt',
       number,
-      company: companyForPdf(company),
+      company: issuer.pdf,
+      currency: issuer.currency,
+      sheet: issuer.sheet,
       party: {
         label: 'Received from',
         name: customer?.name ?? '—',

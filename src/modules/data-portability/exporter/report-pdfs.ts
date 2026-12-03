@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { PaperSheet } from '../../../common/pdf/paper-size';
 import Decimal from 'decimal.js';
 import { companyForPdf, pdfDate } from '../../../common/pdf/document-pdf.util';
 import {
@@ -65,13 +66,20 @@ export class ExportReportPdfs {
 
   async build(input: {
     company: Company;
+    /** company_settings.tax_id_label, for the letterhead's tax number. */
+    taxIdLabel: string | null;
+    /** The company's paper. */
+    sheet: PaperSheet;
     asOf: string;
     fiscalYearStart: string;
     trialBalance: TrialBalanceSnapshot;
   }): Promise<ReportPdfFile[]> {
     const { company, asOf } = input;
     const companyId = company.id;
-    const pc = companyForPdf(company);
+    const pc = companyForPdf(company, input.taxIdLabel);
+    // Every report on the company's paper.
+    const render = (m: ReportPdfModel) =>
+      renderReportPdf({ ...m, sheet: input.sheet });
     const letterhead = {
       name: pc.name,
       lines: [...pc.addressLines, ...pc.contactLines],
@@ -278,19 +286,19 @@ export class ExportReportPdfs {
     const files: ReportPdfFile[] = [
       {
         name: 'trial-balance.pdf',
-        buffer: await renderReportPdf(trialBalance),
+        buffer: await render(trialBalance),
       },
       {
         name: 'balance-sheet.pdf',
-        buffer: await renderReportPdf(balanceSheetModel),
+        buffer: await render(balanceSheetModel),
       },
       {
         name: 'profit-and-loss.pdf',
-        buffer: await renderReportPdf(profitLossModel),
+        buffer: await render(profitLossModel),
       },
       {
         name: 'ar-aging.pdf',
-        buffer: await renderReportPdf(
+        buffer: await render(
           agingModel(
             'Accounts Receivable Aging',
             'Customer',
@@ -301,7 +309,7 @@ export class ExportReportPdfs {
       },
       {
         name: 'ap-aging.pdf',
-        buffer: await renderReportPdf(
+        buffer: await render(
           agingModel(
             'Accounts Payable Aging',
             'Vendor',

@@ -13,8 +13,6 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CompanyGuard } from '../../common/guards/company.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -41,8 +39,6 @@ import {
   ParsePaginationPipe,
   PaginationParams,
 } from '../../common/pipes/parse-pagination.pipe';
-import { Customer } from '../customers/entities/customer.entity';
-import { Company } from '../companies/entities/company.entity';
 
 @ApiTags('invoices')
 @ApiBearerAuth()
@@ -57,10 +53,6 @@ export class InvoicesController {
     private readonly invoices: InvoicesService,
     private readonly approvals: ApprovalRequestsService,
     private readonly pdf: InvoicePdfService,
-    @InjectRepository(Customer)
-    private readonly customerRepo: Repository<Customer>,
-    @InjectRepository(Company)
-    private readonly companyRepo: Repository<Company>,
   ) {}
 
   @Get()
@@ -202,20 +194,11 @@ export class InvoicesController {
     @Param('invoiceId', ParseUUIDPipe) invoiceId: string,
     @Res() res: Response,
   ) {
-    const invoice = await this.invoices.getById(companyId, invoiceId);
-    const customer = await this.customerRepo.findOneByOrFail({
-      id: invoice.customerId,
-      companyId,
-    });
-    const company = await this.companyRepo.findOneByOrFail({ id: companyId });
-
+    const { buffer, filename } = await this.pdf.render(companyId, invoiceId);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="${invoice.invoiceNumber}.pdf"`,
-    );
-    const stream = this.pdf.render(invoice, customer, company);
-    stream.pipe(res);
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.end(buffer);
   }
 
   @Delete(':invoiceId')

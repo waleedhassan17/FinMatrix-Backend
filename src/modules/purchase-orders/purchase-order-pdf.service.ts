@@ -2,17 +2,17 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { Vendor } from '../vendors/entities/vendor.entity';
-import { Company } from '../companies/entities/company.entity';
 import {
   addressLines,
-  companyForPdf,
   DocumentPdfModel,
   joinDots,
   pdfDate,
   qty,
   renderDocumentPdf,
+  taxIdLine,
   termsLabel,
 } from '../../common/pdf/document-pdf.util';
+import { loadDocumentCompany } from '../../common/pdf/document-company';
 import {
   DocumentRenderer,
   DocumentRendererRegistry,
@@ -42,17 +42,19 @@ export class PurchaseOrderPdfService implements DocumentRenderer, OnModuleInit {
     purchaseOrderId: string,
   ): Promise<DocumentPdfModel & { grandTotal: string }> {
     const po = await this.orders.getById(companyId, purchaseOrderId);
-    const [vendor, company] = await Promise.all([
+    const [vendor, issuer] = await Promise.all([
       this.dataSource
         .getRepository(Vendor)
         .findOneBy({ id: po.vendorId, companyId }),
-      this.dataSource.getRepository(Company).findOneByOrFail({ id: companyId }),
+      loadDocumentCompany(this.dataSource.manager, companyId),
     ]);
     const requisition = po.status === 'draft';
     return {
       kind: requisition ? 'Purchase requisition' : 'Purchase order',
       number: po.poNumber,
-      company: companyForPdf(company),
+      company: issuer.pdf,
+      currency: issuer.currency,
+      sheet: issuer.sheet,
       party: {
         label: 'Vendor',
         name: vendor?.companyName ?? '—',
@@ -61,7 +63,9 @@ export class PurchaseOrderPdfService implements DocumentRenderer, OnModuleInit {
           vendor?.contactPerson ? `Attn: ${vendor.contactPerson}` : '',
           ...addressLines(vendor?.address),
           joinDots(vendor?.phone, vendor?.email),
-          vendor?.taxId ? `NTN ${vendor.taxId}` : '',
+          // A vendor is almost always in the buyer's country: its tax
+          // number reads under the same label.
+          taxIdLine(vendor?.taxId, issuer.taxIdLabel),
         ].filter((l) => l.length > 0),
       },
       meta: [

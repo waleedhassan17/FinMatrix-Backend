@@ -15,6 +15,14 @@ import {
   MAX_BOUNDARIES,
   type AgingPresetKey,
 } from '../../reports/aging-buckets';
+import {
+  DOCUMENT_SIZES,
+  HALF_PAGE_PAPERS,
+  PAPER_SHEETS,
+  type DocumentSize,
+  type HalfPagePaper,
+  type PaperSheet,
+} from '../../../common/pdf/paper-size';
 
 const PRESET_KEYS: AgingPresetKey[] = [
   ...(Object.keys(AGING_PRESETS) as Exclude<AgingPresetKey, 'custom'>[]),
@@ -59,6 +67,38 @@ export class ReportPreferencesDto {
   aging?: AgingPreferenceDto;
 }
 
+/** company_settings.print_preferences — see common/pdf/paper-size.ts. */
+export class PrintPreferencesDto {
+  @ApiPropertyOptional({ enum: PAPER_SHEETS })
+  @IsOptional()
+  @IsIn(PAPER_SHEETS, {
+    message: `sheet must be one of: ${PAPER_SHEETS.join(', ')}`,
+  })
+  sheet?: PaperSheet;
+
+  @ApiPropertyOptional({
+    enum: DOCUMENT_SIZES,
+    description:
+      'Default size of invoices, payment receipts and credit memos: a full sheet, half a sheet, or an 80 / 58 mm receipt.',
+  })
+  @IsOptional()
+  @IsIn(DOCUMENT_SIZES, {
+    message: `salesSize must be one of: ${DOCUMENT_SIZES.join(', ')}`,
+  })
+  salesSize?: DocumentSize;
+
+  @ApiPropertyOptional({
+    enum: HALF_PAGE_PAPERS,
+    description:
+      "Where a half page (the customer's copy only) prints. 'shared': on the top half of a full sheet with a cut line. 'own': on its own A5 / half-letter page.",
+  })
+  @IsOptional()
+  @IsIn(HALF_PAGE_PAPERS, {
+    message: `halfPagePaper must be one of: ${HALF_PAGE_PAPERS.join(', ')}`,
+  })
+  halfPagePaper?: HalfPagePaper;
+}
+
 export class UpdateSettingsDto {
   @ApiPropertyOptional()
   @IsOptional()
@@ -101,4 +141,11 @@ export class UpdateSettingsDto {
   @ValidateNested()
   @Type(() => ReportPreferencesDto)
   reportPreferences?: ReportPreferencesDto;
+
+  /** Merged into what is stored: send only the choices that change. */
+  @ApiPropertyOptional({ type: PrintPreferencesDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PrintPreferencesDto)
+  printPreferences?: PrintPreferencesDto;
 }

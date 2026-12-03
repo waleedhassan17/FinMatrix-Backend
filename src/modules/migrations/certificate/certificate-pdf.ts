@@ -1,4 +1,5 @@
 import { companyForPdf, pdfDate } from '../../../common/pdf/document-pdf.util';
+import { PaperSheet } from '../../../common/pdf/paper-size';
 import {
   renderReportPdf,
   ReportPdfModel,
@@ -45,12 +46,16 @@ const ENTITY_LABELS: Record<string, string> = {
  */
 export function renderCertificatePdf(input: {
   company: Company;
+  /** company_settings.tax_id_label, for the letterhead's tax number. */
+  taxIdLabel: string | null;
+  /** The company's paper. */
+  sheet: PaperSheet;
   preview: CertificatePreview;
   signedOff: { name: string; at: Date } | null;
   committedAt: Date | null;
 }): Promise<Buffer> {
   const { company, preview } = input;
-  const pc = companyForPdf(company);
+  const pc = companyForPdf(company, input.taxIdLabel);
   const isPreview = preview.mode !== 'commit' || !input.committedAt;
   // Derived, not read: a certificate stored before the field existed has none.
   const openingDate = openingDateOf(preview.cutoverDate);
@@ -220,7 +225,7 @@ export function renderCertificatePdf(input: {
     ],
     footer: `FinMatrix migration ${preview.batchId} · generated ${pdfDate(preview.generatedAt)}`,
   };
-  return renderReportPdf(model);
+  return renderReportPdf({ ...model, sheet: input.sheet });
 }
 
 /**

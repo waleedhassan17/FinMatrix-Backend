@@ -4,12 +4,11 @@ import Decimal from 'decimal.js';
 import { BillPayment } from './entities/bill-payment.entity';
 import { Bill } from './entities/bill.entity';
 import { Vendor } from '../vendors/entities/vendor.entity';
-import { Company } from '../companies/entities/company.entity';
 import { VendorCredit } from '../vendor-credits/entities/vendor-credit.entity';
-import { formatRupees, toDecimal } from '../../common/utils/money.util';
+import { formatMoney, toDecimal } from '../../common/utils/money.util';
+import { loadDocumentCompany } from '../../common/pdf/document-company';
 import {
   addressLines,
-  companyForPdf,
   DocumentPdfModel,
   joinDots,
   methodLabel,
@@ -85,7 +84,7 @@ export class RemittancePdfService implements DocumentRenderer, OnModuleInit {
       ...new Set([...cashByBill.keys(), ...creditByBill.keys()]),
     ];
 
-    const [bills, vendor, company, vendorCredits] = await Promise.all([
+    const [bills, vendor, issuer, vendorCredits] = await Promise.all([
       billIds.length
         ? this.dataSource
             .getRepository(Bill)
@@ -94,7 +93,7 @@ export class RemittancePdfService implements DocumentRenderer, OnModuleInit {
       this.dataSource
         .getRepository(Vendor)
         .findOneBy({ id: vendorId, companyId }),
-      this.dataSource.getRepository(Company).findOneByOrFail({ id: companyId }),
+      loadDocumentCompany(this.dataSource.manager, companyId),
       credits.length
         ? this.dataSource.getRepository(VendorCredit).find({
             where: {
@@ -104,6 +103,7 @@ export class RemittancePdfService implements DocumentRenderer, OnModuleInit {
           })
         : Promise.resolve([] as VendorCredit[]),
     ]);
+    const money = (v: Decimal | string) => formatMoney(issuer.currency, v);
     const billById = new Map(bills.map((b) => [b.id, b]));
     const creditNumber = new Map(
       vendorCredits.map((v) => [
@@ -133,7 +133,7 @@ export class RemittancePdfService implements DocumentRenderer, OnModuleInit {
       return {
         description: `Bill ${bill?.billNumber ?? id.slice(0, 8)}`,
         secondary: remaining.greaterThan('0.005')
-          ? `${formatRupees(remaining)} still owing`
+          ? `${money(remaining)} still owing`
           : 'Settled in full',
         amount: applied.toFixed(4),
       };
@@ -143,7 +143,7 @@ export class RemittancePdfService implements DocumentRenderer, OnModuleInit {
       ? credits
           .map(
             (c) =>
-              `${creditNumber.get(c.vendorCreditId) ?? 'Credit'} (${formatRupees(c.amount)})`,
+              `${creditNumber.get(c.vendorCreditId) ?? 'Credit'} (${money(c.amount)})`,
           )
           .join(', ')
       : null;
@@ -151,7 +151,9 @@ export class RemittancePdfService implements DocumentRenderer, OnModuleInit {
     return {
       kind: 'Payment advice',
       number: reference,
-      company: companyForPdf(company),
+      company: issuer.pdf,
+      currency: issuer.currency,
+      sheet: issuer.sheet,
       party: {
         label: 'Paid to',
         name: vendor?.companyName ?? '—',

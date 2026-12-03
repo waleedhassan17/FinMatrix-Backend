@@ -57,6 +57,7 @@ function samplePdf(): Promise<Buffer> {
   return renderDocumentPdf({
     kind: 'Invoice',
     number: 'INV-0001',
+    currency: 'PKR',
     company: {
       name: 'Your Company',
       addressLines: ['Karachi, Pakistan'],

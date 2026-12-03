@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { PaperSheet, PDFKIT_SIZE } from './paper-size';
 
 /**
  * One layout for every tabular financial report FinMatrix renders server-side
@@ -33,6 +34,8 @@ export interface ReportPdfModel {
   meta?: Array<{ label: string; value: string }>;
   sections: ReportPdfSection[];
   footer?: string;
+  /** The company's paper: A4 (default) or Letter. Widths are fractions, so either fits. */
+  sheet?: PaperSheet;
 }
 
 const INK = '#111827';
@@ -44,7 +47,7 @@ const HEAD_H = 18;
 export function renderReportPdf(model: ReportPdfModel): Promise<Buffer> {
   const doc = new PDFDocument({
     margin: 40,
-    size: 'A4',
+    size: PDFKIT_SIZE[model.sheet ?? 'a4'],
     bufferPages: true,
     info: { Title: `${model.title} — ${model.company.name}` },
   });

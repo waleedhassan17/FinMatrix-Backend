@@ -22,6 +22,7 @@ import {
 import { listCompanyAttachments } from './attachments';
 import { backendCommit, buildManifest, ManifestEntity } from './manifest';
 import { ExportReportPdfs } from './report-pdfs';
+import { documentSettingsFor } from '../../../common/pdf/document-company';
 import { serializeRow } from './row-serializer';
 import { XlsxSink } from './xlsx-sink';
 
@@ -168,6 +169,7 @@ export class CompanyExportBuilder {
       );
       const pdfs = await this.pdfs.build({
         company,
+        ...(await documentSettingsFor(manager, company)),
         asOf: args.asOf,
         fiscalYearStart: fyStart,
         trialBalance,

@@ -1,100 +1,149 @@
 import { Injectable } from '@nestjs/common';
-import PDFDocument from 'pdfkit';
-import { Readable } from 'stream';
+import { DataSource } from 'typeorm';
 import { Invoice } from './entities/invoice.entity';
+import { InvoicesService } from './invoices.service';
 import { Customer } from '../customers/entities/customer.entity';
-import { Company } from '../companies/entities/company.entity';
+import { toDecimal } from '../../common/utils/money.util';
+import {
+  addressLines,
+  DocumentPdfModel,
+  joinDots,
+  pdfDate,
+  PdfTotal,
+  qty,
+  renderDocumentPdf,
+  taxIdLine,
+  termsLabel,
+} from '../../common/pdf/document-pdf.util';
+import {
+  DocumentCompany,
+  loadDocumentCompany,
+} from '../../common/pdf/document-company';
 
+/** What the stamp says for each status; null prints none. */
+const STAMP: Record<
+  string,
+  { label: string; tone: 'success' | 'danger' | 'muted' } | null
+> = {
+  draft: { label: 'Draft', tone: 'muted' },
+  paid: { label: 'Paid', tone: 'success' },
+  void: { label: 'Void', tone: 'danger' },
+};
+
+/**
+ * A sales invoice as the customer receives it — the web's invoiceDocument
+ * (FinMatrix-Web src/features/documents/documentBuilders.ts) on the server,
+ * in the shared layout (common/pdf/document-pdf.util.ts): letterhead, bill-to,
+ * dates and terms, the lines, totals with what was paid and what is still
+ * due, and the notes. Amounts are in the company's own currency, and a long
+ * invoice continues on the next page.
+ *
+ * Used by GET /invoices/:id/pdf and by the WhatsApp Connect attachment
+ * (InvoiceDocumentRenderer), so both send the same document.
+ */
 @Injectable()
 export class InvoicePdfService {
-  render(invoice: Invoice, customer: Customer, company: Company): Readable {
-    const doc = new PDFDocument({ margin: 50, size: 'A4' });
+  constructor(
+    private readonly invoices: InvoicesService,
+    private readonly dataSource: DataSource,
+  ) {}
 
-    // Header
-    doc.fontSize(20).text(company.name, 50, 50);
-    if (company.email) doc.fontSize(10).text(company.email);
-    if (company.phone) doc.text(company.phone);
-    doc.moveDown();
-
-    doc.fontSize(20).text('INVOICE', { align: 'right' });
-    doc
-      .fontSize(10)
-      .text(`# ${invoice.invoiceNumber}`, { align: 'right' })
-      .text(`Date: ${invoice.invoiceDate}`, { align: 'right' })
-      .text(`Due: ${invoice.dueDate}`, { align: 'right' })
-      .text(`Status: ${invoice.status.toUpperCase()}`, { align: 'right' });
-    doc.moveDown(2);
-
-    // Bill to
-    doc.fontSize(12).text('Bill To:');
-    doc.fontSize(10).text(customer.name);
-    if (customer.company) doc.text(customer.company);
-    if (customer.email) doc.text(customer.email);
-    if (customer.billingAddress) {
-      const a = customer.billingAddress;
-      const line = [a.street, a.city, a.state, a.postalCode, a.country]
-        .filter(Boolean)
-        .join(', ');
-      if (line) doc.text(line);
-    }
-    doc.moveDown();
-
-    // Lines table
-    const tableTop = doc.y + 10;
-    doc.fontSize(10).text('Description', 50, tableTop);
-    doc.text('Qty', 300, tableTop, { width: 50, align: 'right' });
-    doc.text('Unit Price', 355, tableTop, { width: 80, align: 'right' });
-    doc.text('Tax %', 440, tableTop, { width: 40, align: 'right' });
-    doc.text('Amount', 485, tableTop, { width: 65, align: 'right' });
-    doc
-      .moveTo(50, tableTop + 15)
-      .lineTo(550, tableTop + 15)
-      .stroke();
-
-    let y = tableTop + 25;
-    for (const line of invoice.lines ?? []) {
-      doc.text(line.description, 50, y, { width: 240 });
-      doc.text(line.quantity, 300, y, { width: 50, align: 'right' });
-      doc.text(line.unitPrice, 355, y, { width: 80, align: 'right' });
-      doc.text(line.taxRate, 440, y, { width: 40, align: 'right' });
-      doc.text(line.lineTotal, 485, y, { width: 65, align: 'right' });
-      y += 20;
-    }
-
-    // Totals
-    y += 10;
-    doc.moveTo(350, y).lineTo(550, y).stroke();
-    y += 10;
-    doc.text('Subtotal:', 350, y, { width: 130, align: 'right' });
-    doc.text(invoice.subtotal, 485, y, { width: 65, align: 'right' });
-    y += 16;
-    if (parseFloat(invoice.discountAmount) > 0) {
-      doc.text('Discount:', 350, y, { width: 130, align: 'right' });
-      doc.text(`-${invoice.discountAmount}`, 485, y, {
-        width: 65,
-        align: 'right',
-      });
-      y += 16;
-    }
-    doc.text('Tax:', 350, y, { width: 130, align: 'right' });
-    doc.text(invoice.taxAmount, 485, y, { width: 65, align: 'right' });
-    y += 16;
-    doc.fontSize(12).text('Total:', 350, y, { width: 130, align: 'right' });
-    doc.text(invoice.total, 485, y, { width: 65, align: 'right' });
-    y += 20;
-    doc.fontSize(10).text('Paid:', 350, y, { width: 130, align: 'right' });
-    doc.text(invoice.amountPaid, 485, y, { width: 65, align: 'right' });
-    y += 16;
-    doc
-      .fontSize(12)
-      .text('Balance Due:', 350, y, { width: 130, align: 'right' });
-    doc.text(invoice.balance, 485, y, { width: 65, align: 'right' });
-
-    if (invoice.notes) {
-      doc.moveDown(3).fontSize(9).text(`Notes: ${invoice.notes}`, 50);
-    }
-
-    doc.end();
-    return doc as unknown as Readable;
+  async render(
+    companyId: string,
+    invoiceId: string,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const invoice = await this.invoices.getById(companyId, invoiceId);
+    const [customer, issuer] = await Promise.all([
+      this.dataSource
+        .getRepository(Customer)
+        .findOneBy({ id: invoice.customerId, companyId }),
+      loadDocumentCompany(this.dataSource.manager, companyId),
+    ]);
+    return {
+      buffer: await renderDocumentPdf(invoiceModel(invoice, customer, issuer)),
+      filename: `${invoice.invoiceNumber}.pdf`,
+    };
   }
+}
+
+/** The invoice as a document model. Pure, so it is tested without a database. */
+export function invoiceModel(
+  invoice: Invoice & { customerName?: string | null },
+  customer: Customer | null,
+  issuer: DocumentCompany,
+): DocumentPdfModel {
+  const lines = [...(invoice.lines ?? [])].sort(
+    (a, b) => (a.lineOrder ?? 0) - (b.lineOrder ?? 0),
+  );
+  const taxed = lines.some((l) => toDecimal(l.taxRate).greaterThan(0));
+  const discount = toDecimal(invoice.discountAmount);
+  const tax = toDecimal(invoice.taxAmount);
+
+  const totals: PdfTotal[] = [{ label: 'Subtotal', value: invoice.subtotal }];
+  if (discount.greaterThan(0)) {
+    totals.push({
+      label:
+        invoice.discountType === 'percent'
+          ? `Discount (${Number(invoice.discountValue)}%)`
+          : 'Discount',
+      value: invoice.discountAmount,
+      prefix: '-',
+    });
+  }
+  if (tax.greaterThan(0))
+    totals.push({ label: 'Tax', value: invoice.taxAmount });
+  totals.push({
+    label: 'Total',
+    value: invoice.total,
+    grand: true,
+    dividerBefore: true,
+  });
+  // As the web shows it: what was paid, and what is still owed.
+  totals.push({ label: 'Amount paid', value: invoice.amountPaid });
+  totals.push({ label: 'Balance due', value: invoice.balance, grand: true });
+
+  const stamp = STAMP[invoice.status] ?? null;
+  return {
+    kind: 'Invoice',
+    number: invoice.invoiceNumber,
+    company: issuer.pdf,
+    currency: issuer.currency,
+    sheet: issuer.sheet,
+    party: {
+      label: 'Bill to',
+      name: customer?.name ?? invoice.customerName ?? '—',
+      lines: [
+        customer?.company && customer.company !== customer.name
+          ? customer.company
+          : '',
+        ...addressLines(customer?.billingAddress),
+        joinDots(customer?.phone, customer?.email),
+        taxIdLine(customer?.taxId, issuer.taxIdLabel),
+      ].filter((l) => l.length > 0),
+    },
+    meta: [
+      { label: 'Issue date', value: pdfDate(invoice.invoiceDate) },
+      { label: 'Due date', value: pdfDate(invoice.dueDate) },
+      { label: 'Terms', value: termsLabel(invoice.paymentTerms) },
+      {
+        label: 'Customer ID',
+        value: customer?.code ?? '',
+      },
+    ],
+    showQuantity: true,
+    showTax: taxed,
+    quantityHeader: 'Qty',
+    priceHeader: 'Rate',
+    lines: lines.map((l) => ({
+      description: l.description,
+      quantity: qty(l.quantity),
+      unitPrice: l.unitPrice,
+      taxRate: l.taxRate,
+      amount: l.lineTotal,
+    })),
+    totals,
+    notes: [{ title: 'Notes', text: invoice.notes }],
+    stamp: stamp?.label ?? null,
+    stampTone: stamp?.tone,
+  };
 }

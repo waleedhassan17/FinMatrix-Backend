@@ -21,7 +21,8 @@ import {
   templateForEvent,
 } from './templates/template-registry';
 import { MESSAGE_EVENTS } from './messaging.constants';
-import { formatRupees } from '../../common/utils/money.util';
+import { formatMoney } from '../../common/utils/money.util';
+import { moneyParam, stringParams } from './message-params';
 
 describe('webhook signature', () => {
   const secret = 'app-secret';
@@ -254,12 +255,44 @@ describe('templates', () => {
   });
 });
 
-describe('formatRupees', () => {
-  it('formats with Decimal, two places and grouping', () => {
-    expect(formatRupees('1234567.5')).toBe('Rs 1,234,567.50');
-    expect(formatRupees('0.005')).toBe('Rs 0.01');
-    expect(formatRupees('-80')).toBe('-Rs 80.00');
-    expect(formatRupees(null)).toBe('Rs 0.00');
+describe('formatMoney', () => {
+  it('formats PKR as Rs, with Decimal, two places and grouping', () => {
+    expect(formatMoney('PKR', '1234567.5')).toBe('Rs 1,234,567.50');
+    expect(formatMoney('PKR', '0.005')).toBe('Rs 0.01');
+    expect(formatMoney('PKR', '-80')).toBe('-Rs 80.00');
+    expect(formatMoney('PKR', null)).toBe('Rs 0.00');
+  });
+
+  it("writes every other currency by its code, with that currency's decimals", () => {
+    expect(formatMoney('AED', '1250.5')).toBe('AED 1,250.50');
+    expect(formatMoney('usd', '12')).toBe('USD 12.00');
+    expect(formatMoney('JPY', '1250.5')).toBe('JPY 1,251');
+    expect(formatMoney('KWD', '3.14159')).toBe('KWD 3.142');
+  });
+
+  it('never prints a negative zero', () => {
+    expect(formatMoney('PKR', '-0.001')).toBe('Rs 0.00');
+  });
+});
+
+describe('message params', () => {
+  it('formats money in the company currency and everything else as text', () => {
+    expect(
+      stringParams(
+        {
+          total: moneyParam('15000.0000'),
+          invoiceNumber: 'INV-0007',
+          count: 3,
+          note: null,
+        },
+        'AED',
+      ),
+    ).toEqual({
+      total: 'AED 15,000.00',
+      invoiceNumber: 'INV-0007',
+      count: '3',
+      note: '',
+    });
   });
 });
 

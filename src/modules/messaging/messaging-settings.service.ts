@@ -1,3 +1,4 @@
+import { currencyCode } from '../../common/utils/currency-format';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
@@ -47,6 +48,8 @@ export interface ResolvedMessagingSettings {
   /** IANA zone the company works in (Asia/Karachi when unset). */
   timezone: string;
   companyName: string;
+  /** companies.home_currency (ISO 4217): the currency every amount in a message is written in. */
+  homeCurrency: string;
   /**
    * WhatsApp messages a month FinMatrix sends for this company (its plan's
    * allowance; decision D35). Separate from the owner's own monthlyCap.
@@ -88,7 +91,7 @@ export class MessagingSettingsService {
   ): Promise<ResolvedMessagingSettings> {
     const m = manager ?? this.dataSource.manager;
     const rows: Array<Record<string, unknown>> = await m.query(
-      `SELECT c.name AS company_name, c.subscription_plan AS subscription_plan, cs.timezone AS timezone, s.*
+      `SELECT c.name AS company_name, c.home_currency AS home_currency, c.subscription_plan AS subscription_plan, cs.timezone AS timezone, s.*
          FROM companies c
          LEFT JOIN company_settings cs ON cs.company_id = c.id
          LEFT JOIN company_messaging_settings s ON s.company_id = c.id
@@ -127,6 +130,7 @@ export class MessagingSettingsService {
         (r.contacts_opt_in_confirmed_by as string | null) ?? null,
       timezone: businessTimezone(r.timezone as string | null),
       companyName: (r.company_name as string) ?? '',
+      homeCurrency: currencyCode(r.home_currency as string | null),
       planAllowance: whatsappAllowance(
         getPlanConfig(r.subscription_plan as string | null),
       ),

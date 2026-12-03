@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
-import { formatRupees, MoneyInput } from '../utils/money.util';
+import { formatMoney, MoneyInput } from '../utils/money.util';
+import { PaperSheet, PDFKIT_SIZE } from './paper-size';
 
 /**
  * One server-side document layout for the PDFs FinMatrix Connect attaches,
@@ -54,6 +55,11 @@ export interface DocumentPdfModel {
   kind: string;
   number: string;
   company: PdfCompany;
+  /**
+   * The company's home currency (ISO 4217). Every amount on the document is
+   * printed in it — "Rs" only for PKR, the ISO code otherwise.
+   */
+  currency: string;
   party: PdfParty;
   meta: Array<{ label: string; value: string }>;
   showQuantity?: boolean;
@@ -67,7 +73,17 @@ export interface DocumentPdfModel {
   notes?: Array<{ title: string; text: string | null | undefined }>;
   signatures?: string[];
   stamp?: string | null;
+  /** The stamp's colour: Paid reads green, Void red, Draft grey. Default red. */
+  stampTone?: 'success' | 'danger' | 'muted';
+  /** The company's paper: A4 (default) or Letter. Widths are fractions, so either fits. */
+  sheet?: PaperSheet;
 }
+
+const STAMP_COLOR = {
+  success: '#047857',
+  danger: '#b91c1c',
+  muted: '#6b7280',
+} as const;
 
 interface Address {
   street?: string;
@@ -92,20 +108,36 @@ export function addressLines(a: Address | null | undefined): string[] {
 export const joinDots = (...parts: Array<string | null | undefined>) =>
   parts.filter((p): p is string => !!p && p.trim().length > 0).join(' · ');
 
-export function companyForPdf(c: {
-  name: string;
-  address?: Address | null;
-  phone?: string | null;
-  email?: string | null;
-  website?: string | null;
-  taxId?: string | null;
-}): PdfCompany {
+/**
+ * "NTN 1234567", "TRN 1001…", "EIN 12-…" — a tax number with the label the
+ * company's country gives it (company_settings.tax_id_label). "Tax ID" when no
+ * label is known.
+ */
+export function taxIdLine(
+  taxId: string | null | undefined,
+  label: string | null | undefined,
+): string {
+  if (!taxId || !taxId.trim()) return '';
+  return `${label?.trim() || 'Tax ID'} ${taxId.trim()}`;
+}
+
+export function companyForPdf(
+  c: {
+    name: string;
+    address?: Address | null;
+    phone?: string | null;
+    email?: string | null;
+    website?: string | null;
+    taxId?: string | null;
+  },
+  taxIdLabel: string | null | undefined,
+): PdfCompany {
   return {
     name: c.name || 'Your company',
     addressLines: addressLines(c.address),
     contactLines: [
       joinDots(c.phone, c.email),
-      joinDots(c.website, c.taxId ? `NTN ${c.taxId}` : ''),
+      joinDots(c.website, taxIdLine(c.taxId, taxIdLabel)),
     ].filter((l) => l.length > 0),
   };
 }
@@ -165,11 +197,11 @@ const INK = '#1f2937';
 const MUTED = '#6b7280';
 const RULE = '#d1d5db';
 
-/** Render the model to a PDF Buffer (A4). */
+/** Render the model to a PDF Buffer, on the company's sheet. */
 export function renderDocumentPdf(model: DocumentPdfModel): Promise<Buffer> {
   const doc = new PDFDocument({
     margin: 48,
-    size: 'A4',
+    size: PDFKIT_SIZE[model.sheet ?? 'a4'],
     info: { Title: `${model.kind} ${model.number}` },
   });
   const chunks: Buffer[] = [];
@@ -214,7 +246,7 @@ export function renderDocumentPdf(model: DocumentPdfModel): Promise<Buffer> {
     doc
       .font('Helvetica-Bold')
       .fontSize(10)
-      .fillColor('#b91c1c')
+      .fillColor(STAMP_COLOR[model.stampTone ?? 'danger'])
       .text(model.stamp.toUpperCase(), left, doc.y + 4, {
         width,
         align: 'right',
@@ -343,10 +375,15 @@ export function renderDocumentPdf(model: DocumentPdfModel): Promise<Buffer> {
       .font(font)
       .fontSize(size)
       .fillColor(INK)
-      .text(`${t.prefix ?? ''}${formatRupees(t.value)}`, tx + tw * 0.55, y, {
-        width: tw * 0.45,
-        align: 'right',
-      });
+      .text(
+        `${t.prefix ?? ''}${formatMoney(model.currency, t.value)}`,
+        tx + tw * 0.55,
+        y,
+        {
+          width: tw * 0.45,
+          align: 'right',
+        },
+      );
     y = doc.y + 5;
   }
 
@@ -431,10 +468,10 @@ function linesTable(model: DocumentPdfModel): PdfTable {
         l.quantity ?? '',
         l.unitPrice === null || l.unitPrice === undefined
           ? ''
-          : formatRupees(l.unitPrice),
+          : formatMoney(model.currency, l.unitPrice),
       );
     if (t) r.push(l.taxRate ? `${Number(l.taxRate)}%` : '');
-    r.push(formatRupees(l.amount));
+    r.push(formatMoney(model.currency, l.amount));
     return r;
   });
   return { headers, widths, align, rows };

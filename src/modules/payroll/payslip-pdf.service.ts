@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { PaperSheet, PDFKIT_SIZE } from '../../common/pdf/paper-size';
 import PDFDocument from 'pdfkit';
 import { Readable } from 'stream';
 import Decimal from 'decimal.js';
@@ -149,12 +150,20 @@ interface PayslipInput {
   employee: Employee;
   run: PayrollRun;
   item: PayrollItem;
+  /** The company's paper: A4 (default) or Letter. */
+  sheet?: PaperSheet;
 }
 
 interface Line {
   label: string;
   amount: Decimal;
 }
+
+/** "Pakistani Rupees (PKR)" for PKR, the ISO code for every other currency. */
+const currencyNameFor = (code: string | null | undefined): string => {
+  const c = currencyCode(code);
+  return c === 'PKR' ? 'Pakistani Rupees (PKR)' : c;
+};
 
 const INK = '#1A2733';
 const MUTED = '#5A6B7B';
@@ -207,7 +216,15 @@ export class PayslipPdfService {
     const currency = company.homeCurrency;
     const fmt = (v: Decimal.Value) =>
       formatMoneyIn(currency, new Decimal(v).toNumber());
-    const doc = new PDFDocument({ margin: 40, size: 'A4' });
+    const doc = new PDFDocument({
+      margin: 40,
+      size: PDFKIT_SIZE[input.sheet ?? 'a4'],
+    });
+    // The slip is laid out on A4's 595pt width; on a wider sheet (Letter,
+    // 612pt) it is centred rather than left-aligned.
+    const A4_WIDTH = 595.28;
+    if (doc.page.width > A4_WIDTH)
+      doc.translate((doc.page.width - A4_WIDTH) / 2, 0);
     const L = 40,
       R = 555,
       W = R - L;
@@ -384,7 +401,7 @@ export class PayslipPdfService {
         fy + 8,
         { width: W, align: 'center' },
       )
-      .text('All amounts are in Pakistani Rupees (PKR).', L, fy + 19, {
+      .text(`All amounts are in ${currencyNameFor(currency)}.`, L, fy + 19, {
         width: W,
         align: 'center',
       });

@@ -21,6 +21,7 @@ import {
 } from './messaging.constants';
 import { templateForEvent } from './templates/template-registry';
 import { zonedPeriod } from './quiet-hours.util';
+import { MessageParamValue, stringParams } from './message-params';
 
 export type EnqueueRecipient =
   | { type: 'customer'; id: string }
@@ -36,7 +37,7 @@ export interface EnqueueInput {
   docVersion?: number;
   recipient: EnqueueRecipient;
   /** Template values by name (see template-registry). company / recipientName are added here. */
-  params?: Record<string, string | number | null | undefined>;
+  params?: Record<string, MessageParamValue>;
   attachment?: MessageAttachment | null;
   createdBy?: string | null;
   scheduledFor?: Date | null;
@@ -434,7 +435,7 @@ export class MessagingService {
     const language: MessageLanguage =
       recipient?.language ?? settings.defaultLanguage ?? 'en';
     const params = {
-      ...stringParams(input.params),
+      ...stringParams(input.params, settings.homeCurrency),
       ...looked,
       company: settings.companyName,
       recipientName: recipient?.name ?? '',
@@ -702,13 +703,6 @@ export class MessagingService {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function stringParams(p: EnqueueInput['params']): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(p ?? {}))
-    out[k] = v === null || v === undefined ? '' : String(v);
-  return out;
-}
 
 /** manager.query returns rows, or [rows, count] for UPDATE ... RETURNING. */
 function rowsOf(res: unknown): Array<Record<string, unknown>> {

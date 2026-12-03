@@ -4,6 +4,8 @@ import { Repository } from 'typeorm';
 import { CompanySettings } from './entities/company-settings.entity';
 import { UpdateSettingsDto } from './dto/settings.dto';
 import { clampMonth } from '../reports/fiscal-year';
+import { currencyCode } from '../../common/utils/currency-format';
+import { businessTimezone } from '../../common/utils/business-date.util';
 
 /** 'MM-01' — the shape `fiscalYearStart` has always had on the wire. */
 const fiscalYearStartOf = (month: number) =>
@@ -28,6 +30,12 @@ function parseFiscalYearStart(value: string): number {
   return month;
 }
 
+/** The keys a client actually sent — an absent key leaves the stored value. */
+const definedOnly = <T extends object>(o: T): Partial<T> =>
+  Object.fromEntries(
+    Object.entries(o).filter(([, v]) => v !== undefined),
+  ) as Partial<T>;
+
 @Injectable()
 export class SettingsService {
   constructor(
@@ -37,22 +45,35 @@ export class SettingsService {
 
   async get(companyId: string) {
     const found = await this.repo.findOne({ where: { companyId } });
-    const s =
-      found ??
-      (await this.repo.save(
-        Object.assign(new CompanySettings(), {
-          companyId,
-          defaultCurrency: 'USD',
-          dateFormat: 'YYYY-MM-DD',
-          timezone: 'UTC',
-          features: {},
-        } as any),
-      ));
+    const s = found ?? (await this.createFor(companyId));
     return this.withCanonicalFiscalYear(companyId, s);
   }
 
+  /**
+   * The settings row of a company that has none (one registered before rows
+   * were seeded at sign-up). Its currency is the company's own, and its time
+   * zone the one CompanyGuard already used while the row was missing — not
+   * USD and UTC, which moved such a company's business dates the moment
+   * anyone opened Settings.
+   */
+  private async createFor(companyId: string): Promise<CompanySettings> {
+    const rows: Array<{ home_currency: string | null }> = await this.repo.query(
+      `SELECT home_currency FROM companies WHERE id = $1`,
+      [companyId],
+    );
+    return this.repo.save(
+      Object.assign(new CompanySettings(), {
+        companyId,
+        defaultCurrency: currencyCode(rows[0]?.home_currency),
+        dateFormat: 'YYYY-MM-DD',
+        timezone: businessTimezone(null),
+        features: {},
+      }),
+    );
+  }
+
   async update(companyId: string, dto: UpdateSettingsDto) {
-    const { fiscalYearStart, ...rest } = dto;
+    const { fiscalYearStart, printPreferences, ...rest } = dto;
     if (fiscalYearStart !== undefined) {
       // Written THROUGH to the one field the fiscal year is read from.
       const month = parseFiscalYearStart(fiscalYearStart);
@@ -63,6 +84,13 @@ export class SettingsService {
     }
     const s = await this.get(companyId);
     Object.assign(s, rest);
+    if (printPreferences) {
+      // Merged, so a device that changes one choice keeps the others.
+      s.printPreferences = {
+        ...(s.printPreferences ?? {}),
+        ...definedOnly(printPreferences),
+      };
+    }
     return this.repo.save(s);
   }
 

@@ -10,7 +10,7 @@ import Decimal from 'decimal.js';
 import { StorageService } from '../../common/storage/storage.service';
 import { maskPhone, toWhatsappE164 } from '../../common/utils/phone.util';
 import { daysBetweenIso } from '../../common/utils/business-date.util';
-import { formatRupees, toDecimal } from '../../common/utils/money.util';
+import { formatMoney, toDecimal } from '../../common/utils/money.util';
 import { pdfDate } from '../../common/pdf/document-pdf.util';
 import { PartyLedgerService } from '../ledger/party-ledger.service';
 import { ReportsKpiService } from '../reports/reports-kpi.service';
@@ -694,7 +694,7 @@ export class MessagesService {
             ? maskPhone(String(r.to_phone_e164))
             : null,
           sentAt: new Date(r.created_at as string).toISOString(),
-          balance: formatRupees(String(r.balance ?? 0)),
+          balance: formatMoney(s.homeCurrency, String(r.balance ?? 0)),
           outcome,
         };
       }),

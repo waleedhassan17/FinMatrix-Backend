@@ -30,6 +30,7 @@ import {
   UpdateCompanyUserRoleDto,
 } from './dto/company-user.dto';
 import { CompaniesService } from '../companies/companies.service';
+import { UpdateCompanyDto } from '../companies/dto/create-company.dto';
 import { UsersService } from '../users/users.service';
 
 /** The answer of the retired /settings/export and /settings/import routes. */
@@ -78,25 +79,28 @@ export class SettingsController {
     return this.svc.update(companyId, dto);
   }
 
-  // Company profile alias
+  // Company profile alias of GET/PATCH /companies/:companyId. Runs as the
+  // signed-in user (membership and the admin check apply as they do there)
+  // and validates the body with the same DTO. It used to run as a 'system'
+  // user that is no member of any company, so every call failed — and the
+  // failure was answered as a success.
   @Get('company-profile')
   @Roles('admin', 'staff')
-  async companyProfile(@CurrentCompany() companyId: string) {
-    const company = await this.companies
-      .getById('system', companyId)
-      .catch(() => null);
-    return company ?? { companyId };
+  companyProfile(
+    @CurrentCompany() companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.companies.getById(user.id, companyId);
   }
 
   @Patch('company-profile')
   @Roles('admin')
-  async updateCompanyProfile(
+  updateCompanyProfile(
     @CurrentCompany() companyId: string,
-    @Body() dto: any,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateCompanyDto,
   ) {
-    return this.companies
-      .update('system', companyId, dto)
-      .catch(() => ({ companyId, ...dto }));
+    return this.companies.update(user.id, companyId, dto);
   }
 
   // Companies list for user

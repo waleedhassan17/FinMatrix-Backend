@@ -1,4 +1,5 @@
 import { Column, Entity, PrimaryColumn, UpdateDateColumn } from 'typeorm';
+import type { PrintPreferences } from '../../../common/pdf/paper-size';
 
 @Entity('company_settings')
 export class CompanySettings {
@@ -60,6 +61,15 @@ export class CompanySettings {
    */
   @Column({ type: 'jsonb', nullable: true, name: 'report_preferences' })
   reportPreferences!: Record<string, unknown> | null;
+
+  /**
+   * How the company's documents are printed: the sheet (A4 / Letter), the
+   * default size of invoices, receipts and credit memos (full, half, 80 / 58
+   * mm receipt), and where half pages go. NULL = never chosen: full page on
+   * the country's sheet. See common/pdf/paper-size.ts.
+   */
+  @Column({ type: 'jsonb', nullable: true, name: 'print_preferences' })
+  printPreferences!: PrintPreferences | null;
 
   /**
    * The end-of-day digest (reports/day-summary): off until the owner turns it

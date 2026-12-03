@@ -69,6 +69,7 @@ import {
 import { TARGET_SHEETS } from './targets';
 import { buildStarterWorkbook } from './template/starter-workbook';
 import { openingDateOf } from './opening-date';
+import { documentSettingsFor } from '../../common/pdf/document-company';
 
 export interface UploadedMigrationFile {
   buffer: Buffer;
@@ -1260,6 +1261,7 @@ export class MigrationBatchService {
       : null;
     return renderCertificatePdf({
       company,
+      ...(await documentSettingsFor(em, company)),
       preview,
       signedOff: batch.signedOffAt
         ? {
