@@ -34,11 +34,14 @@ export class CompanyGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const req = context
-      .switchToHttp()
-      .getRequest<
-        Request & { user?: AuthenticatedUser; companyId?: string | null }
-      >();
+    const req = context.switchToHttp().getRequest<
+      Request & {
+        user?: AuthenticatedUser;
+        companyId?: string | null;
+        businessTimezone?: string | null;
+        homeCurrency?: string | null;
+      }
+    >();
 
     // Before anything company-shaped: an unverified owner holds a session only
     // so they can wait on the verify screen, never to use the books.
@@ -63,7 +66,8 @@ export class CompanyGuard implements CanActivate {
     const isRider = req.user?.role === 'delivery';
     const companyColumns = `c.status, c.subscription_plan, c.subscription_expiry_date,
                   c.subscription_status, c.is_trial, c.trial_converted_at,
-                  c.suspended_at, uc.role AS member_role`;
+                  c.suspended_at, c.home_currency, uc.role AS member_role,
+                  cs.timezone AS business_timezone`;
     const rows: Array<{
       status: string | null;
       subscription_plan: string | null;
@@ -73,6 +77,8 @@ export class CompanyGuard implements CanActivate {
       trial_converted_at: Date | null;
       suspended_at: Date | null;
       member_role: string | null;
+      home_currency?: string | null;
+      business_timezone?: string | null;
       rider_status?: string | null;
     }> = isRider
       ? await this.dataSource.query(
@@ -80,6 +86,7 @@ export class CompanyGuard implements CanActivate {
              FROM companies c
              LEFT JOIN user_companies uc
                ON uc.company_id = c.id AND uc.user_id = $2
+             LEFT JOIN company_settings cs ON cs.company_id = c.id
              LEFT JOIN delivery_personnel_profiles p
                ON p.company_id = c.id AND p.user_id = $2
             WHERE c.id = $1 LIMIT 1`,
@@ -90,6 +97,7 @@ export class CompanyGuard implements CanActivate {
              FROM companies c
              LEFT JOIN user_companies uc
                ON uc.company_id = c.id AND uc.user_id = $2
+             LEFT JOIN company_settings cs ON cs.company_id = c.id
             WHERE c.id = $1 LIMIT 1`,
           [companyId, req.user?.id],
         );
@@ -144,6 +152,8 @@ export class CompanyGuard implements CanActivate {
         if (allowed) {
           req.user!.role = row.member_role as AuthenticatedUser['role'];
           req.companyId = companyId;
+          req.businessTimezone = row.business_timezone ?? null;
+          req.homeCurrency = row.home_currency ?? null;
           return true;
         }
         throw new ForbiddenException({
@@ -191,6 +201,11 @@ export class CompanyGuard implements CanActivate {
       req.user.role = row.member_role as AuthenticatedUser['role'];
     }
     req.companyId = companyId;
+    // The company's own calendar day for every businessToday() in this
+    // request (business-date.util), and its currency for report text —
+    // read in the same query, no extra trip.
+    req.businessTimezone = row.business_timezone ?? null;
+    req.homeCurrency = row.home_currency ?? null;
     return true;
   }
 }

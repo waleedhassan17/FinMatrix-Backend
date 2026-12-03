@@ -2,17 +2,22 @@
  * The calendar date a business is actually living in.
  *
  * Postings used to be dated with `new Date().toISOString().slice(0, 10)`, which
- * is the UTC calendar day. Every FinMatrix company trades in Pakistan (UTC+5),
- * so anything recorded between midnight and 05:00 local time was dated
+ * is the UTC calendar day. For a company in Pakistan (UTC+5), anything
+ * recorded between midnight and 05:00 local time was dated
  * YESTERDAY: a goods receipt at 01:30 on the 16th landed on the 15th, fell
  * outside a "today" report, and could even slip into a period the owner had
  * already closed. The clients already use the device's local day; the server
  * has to agree with them.
  *
  * Resolution order: an explicit IANA zone (a company's own setting) when it is
- * a real zone and not the 'UTC' placeholder new companies were created with,
- * then BUSINESS_TIMEZONE from the environment, then Asia/Karachi.
+ * a real zone and not the 'UTC' placeholder new companies were created with;
+ * then the zone of the company the current request acts for (CompanyGuard
+ * reads company_settings.timezone into the request context), so the many
+ * `businessToday()` calls inside a request follow the company without each
+ * passing it; then BUSINESS_TIMEZONE from the environment, then Asia/Karachi.
  */
+import { currentBusinessTimezone } from '../context/request-context';
+
 const DEFAULT_BUSINESS_TIMEZONE = 'Asia/Karachi';
 
 const validZones = new Map<string, boolean>();
@@ -30,10 +35,14 @@ function isValidTimeZone(zone: string): boolean {
   return valid;
 }
 
+const isUsableZone = (zone: string): boolean =>
+  zone !== '' && zone.toUpperCase() !== 'UTC' && isValidTimeZone(zone);
+
 export function businessTimezone(preferred?: string | null): string {
   const zone = (preferred ?? '').trim();
-  if (zone && zone.toUpperCase() !== 'UTC' && isValidTimeZone(zone))
-    return zone;
+  if (isUsableZone(zone)) return zone;
+  const fromRequest = (currentBusinessTimezone() ?? '').trim();
+  if (isUsableZone(fromRequest)) return fromRequest;
   const fromEnv = (process.env.BUSINESS_TIMEZONE ?? '').trim();
   if (fromEnv && isValidTimeZone(fromEnv)) return fromEnv;
   return DEFAULT_BUSINESS_TIMEZONE;

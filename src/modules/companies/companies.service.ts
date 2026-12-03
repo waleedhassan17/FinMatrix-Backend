@@ -17,6 +17,12 @@ import { SubmitForApprovalDto } from './dto/signup-paths.dto';
 import { normalizeCompanyStatus } from '../../common/utils/company-status.util';
 import { BILLING_DISABLED_BUILD } from '../../common/feature-flags';
 import { Company } from './entities/company.entity';
+import { CompanySettings } from '../settings/entities/company-settings.entity';
+import {
+  DEFAULT_COMPANY_TIMEZONE,
+  DEFAULT_HOME_CURRENCY,
+  DEFAULT_TAX_ID_LABEL,
+} from './company-defaults';
 import { UserCompany } from './entities/user-company.entity';
 import { User } from '../users/entities/user.entity';
 import {
@@ -77,7 +83,9 @@ export class CompaniesService {
         // Accrual is the only basis the reports implement (G8); record it
         // explicitly rather than leaving NULL to be interpreted.
         accountingMethod: 'accrual',
-        homeCurrency: dto.homeCurrency ?? null,
+        // The currency every amount on the books is in. PKR when the client
+        // does not say (older app builds never sent it).
+        homeCurrency: dto.homeCurrency ?? DEFAULT_HOME_CURRENCY,
         logo: dto.logo ?? null,
         // Three-tier model: chosen on the registration type step. Never
         // changeable via the normal update path (self-upgrade would bypass
@@ -94,6 +102,18 @@ export class CompaniesService {
         status: COMPANY_STATUS.EMAIL_VERIFIED,
       });
       await manager.save(company);
+
+      // The company's own currency, time zone and tax ID label, from the
+      // country it registered in. The business day ("today"), the day summary
+      // and documents read them from here.
+      await manager.save(
+        manager.create(CompanySettings, {
+          companyId: company.id,
+          defaultCurrency: company.homeCurrency ?? DEFAULT_HOME_CURRENCY,
+          timezone: dto.timezone ?? DEFAULT_COMPANY_TIMEZONE,
+          taxIdLabel: dto.taxIdLabel?.trim() || DEFAULT_TAX_ID_LABEL,
+        }),
+      );
 
       await manager.save(
         manager.create(UserCompany, {
@@ -167,6 +187,10 @@ export class CompaniesService {
   ): Promise<Company> {
     await this.assertAdmin(userId, companyId);
     const company = await this.getById(userId, companyId);
+    const currencyChanging =
+      dto.homeCurrency !== undefined &&
+      dto.homeCurrency !== (company.homeCurrency ?? DEFAULT_HOME_CURRENCY);
+    if (currencyChanging) await this.assertNoPostings(companyId);
     Object.assign(company, {
       ...(dto.name !== undefined ? { name: dto.name } : {}),
       ...(dto.industry !== undefined ? { industry: dto.industry } : {}),
@@ -208,7 +232,48 @@ export class CompaniesService {
         ? { inventoryEnabled: dto.inventoryEnabled }
         : {}),
     });
-    return this.companyRepo.save(company);
+    const saved = await this.companyRepo.save(company);
+    await this.syncSettings(companyId, {
+      ...(currencyChanging ? { defaultCurrency: dto.homeCurrency } : {}),
+      ...(dto.timezone !== undefined ? { timezone: dto.timezone } : {}),
+      ...(dto.taxIdLabel !== undefined
+        ? { taxIdLabel: dto.taxIdLabel.trim() || DEFAULT_TAX_ID_LABEL }
+        : {}),
+    });
+    return saved;
+  }
+
+  /**
+   * The home currency is fixed once the books hold an entry, as in QuickBooks
+   * and Sage. Changing it afterwards would not convert anything: every posted
+   * amount would silently be read as the new currency.
+   */
+  private async assertNoPostings(companyId: string): Promise<void> {
+    const rows: unknown[] = await this.dataSource.query(
+      'SELECT 1 FROM general_ledger WHERE company_id = $1 LIMIT 1',
+      [companyId],
+    );
+    if (rows.length > 0) {
+      throw new ConflictException({
+        code: 'HOME_CURRENCY_LOCKED',
+        message: "Home currency can't change after transactions are recorded.",
+      });
+    }
+  }
+
+  /** Write the fields that live on company_settings, creating the row if needed. */
+  private async syncSettings(
+    companyId: string,
+    patch: Partial<
+      Pick<CompanySettings, 'defaultCurrency' | 'timezone' | 'taxIdLabel'>
+    >,
+  ): Promise<void> {
+    if (Object.keys(patch).length === 0) return;
+    const repo = this.dataSource.getRepository(CompanySettings);
+    const existing = await repo.findOneBy({ companyId });
+    await repo.save(
+      Object.assign(existing ?? repo.create({ companyId }), patch),
+    );
   }
 
   /**

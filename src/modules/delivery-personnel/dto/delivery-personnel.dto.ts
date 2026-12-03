@@ -15,7 +15,7 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { DeliveryPersonnelStatus } from '../../../types';
-import { IsPkPhone } from '../../../common/validation/phone';
+import { IsPhone } from '../../../common/validation/phone';
 
 /**
  * Same rule as team usernames (settings/dto/company-user.dto.ts): no '@',
@@ -54,7 +54,7 @@ export class CreatePersonnelDto {
   @ApiPropertyOptional({ example: '03124890176' })
   @IsOptional()
   @IsString()
-  @IsPkPhone({ allowLandline: true })
+  @IsPhone({ allowLandline: true })
   phone?: string;
   @ApiPropertyOptional()
   @IsOptional()

@@ -43,6 +43,7 @@ import {
   allocateRiderUsername,
   buildRiderUsernameBase,
 } from '../delivery-personnel/rider-username';
+import { DEFAULT_HOME_CURRENCY } from '../companies/company-defaults';
 
 export interface TokenPair {
   accessToken: string;
@@ -64,7 +65,13 @@ export interface AuthResult {
   };
   tokens: TokenPair;
   companyId: string | null;
-  company: { id: string; name: string; status: string | null } | null;
+  company: {
+    id: string;
+    name: string;
+    status: string | null;
+    /** ISO 4217 — every amount the clients show is in this currency. */
+    homeCurrency: string;
+  } | null;
   companyStatus: string | null;
   /** Three-tier model (FinMatrix.md): drives which navigator the app mounts. */
   companyType: string | null;
@@ -275,6 +282,7 @@ export class AuthService implements OnModuleInit {
             id: result.company.id,
             name: result.company.name,
             status: result.company.status,
+            homeCurrency: result.company.homeCurrency ?? DEFAULT_HOME_CURRENCY,
           }
         : null,
       companyStatus: result.company?.status ?? null,
@@ -462,7 +470,12 @@ export class AuthService implements OnModuleInit {
       tokens,
       companyId,
       company: company
-        ? { id: company.id, name: company.name, status: company.status }
+        ? {
+            id: company.id,
+            name: company.name,
+            status: company.status,
+            homeCurrency: company.homeCurrency ?? DEFAULT_HOME_CURRENCY,
+          }
         : null,
       companyStatus: company ? effectiveCompanyStatus(company) : null,
       companyType: company?.companyType ?? null,
@@ -970,7 +983,13 @@ export class AuthService implements OnModuleInit {
       status: string | null;
     }[];
     companyId: string | null;
-    company: { id: string; name: string; status: string | null } | null;
+    company: {
+      id: string;
+      name: string;
+      status: string | null;
+      /** ISO 4217 — every amount the clients show is in this currency. */
+      homeCurrency: string;
+    } | null;
     companyStatus: string | null;
     /** While pending: a held free trial, a path-B approval, or a payment. */
     pendingKind: 'trial' | 'approval' | 'payment' | null;
@@ -1017,6 +1036,7 @@ export class AuthService implements OnModuleInit {
             id: primary.company.id,
             name: primary.company.name,
             status: primary.company.status,
+            homeCurrency: primary.company.homeCurrency ?? DEFAULT_HOME_CURRENCY,
           }
         : null,
       // Normalized so the client routes on a stable model; mid-session

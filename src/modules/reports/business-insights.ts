@@ -3,6 +3,8 @@ import type {
   ComparedKpi,
   InsightReportKey,
 } from './reports.types';
+import { currentHomeCurrency } from '../../common/context/request-context';
+import { wholeMoneyIn } from '../../common/utils/currency-format';
 
 /**
  * What stands out in a period, in plain words.
@@ -18,11 +20,11 @@ import type {
 const EPS = 0.005;
 const MINUS = '−';
 
-/** Rs 406,552 — whole rupees read better in a sentence. */
-const rs = (n: number): string => {
-  const whole = Math.round(Math.abs(n)).toLocaleString('en-US');
-  return `${n < 0 ? MINUS : ''}Rs ${whole}`;
-};
+/**
+ * "Rs 406,552", "AED 406,552" — whole units read better in a sentence. In the
+ * currency of the company the request is for (CompanyGuard sets it).
+ */
+const rs = (n: number): string => wholeMoneyIn(currentHomeCurrency(), n, MINUS);
 
 /** 10.3% — one decimal, no sign. */
 const pct = (n: number): string => `${Math.abs(n).toFixed(1)}%`;

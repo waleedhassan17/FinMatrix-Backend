@@ -1,3 +1,5 @@
+import { currentHomeCurrency } from '../../common/context/request-context';
+import { wholeMoneyIn } from '../../common/utils/currency-format';
 /**
  * The "needs attention" items on the admin home dashboard.
  *
@@ -38,8 +40,8 @@ export interface DashboardAlertInput {
   pendingDeliveries: number;
 }
 
-const rupees = (n: number): string =>
-  `Rs ${Math.round(n).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+/** Whole units in the company's currency: "Rs 80,000", "AED 80,000". */
+const rupees = (n: number): string => wholeMoneyIn(currentHomeCurrency(), n);
 
 export function buildDashboardAlerts(
   input: DashboardAlertInput,

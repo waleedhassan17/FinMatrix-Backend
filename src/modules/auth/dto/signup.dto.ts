@@ -9,7 +9,7 @@ import {
   ValidateIf,
   MaxLength,
 } from 'class-validator';
-import { IsPkPhone } from '../../../common/validation/phone';
+import { IsPhone } from '../../../common/validation/phone';
 
 export const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/;
 
@@ -35,14 +35,15 @@ export class SignupDto {
   displayName!: string;
 
   @ApiPropertyOptional({
-    example: '03124890176',
+    example: '+447911123456',
     description:
-      'Pakistani mobile. Accepts 03XXXXXXXXX, +923XXXXXXXXX or 923XXXXXXXXX ' +
-      '(spaces/dashes allowed); stored as +923XXXXXXXXX.',
+      'Mobile number from any country, with its country code (+447911123456). ' +
+      'A Pakistani local form (03XXXXXXXXX) is also accepted. Spaces and ' +
+      'dashes allowed; stored as E.164.',
   })
   @IsOptional()
   @IsString()
-  @IsPkPhone()
+  @IsPhone()
   phone?: string;
 
   @ApiProperty({ enum: ['admin', 'delivery'], example: 'admin' })

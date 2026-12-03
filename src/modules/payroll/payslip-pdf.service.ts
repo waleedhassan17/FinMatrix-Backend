@@ -3,6 +3,11 @@ import PDFDocument from 'pdfkit';
 import { Readable } from 'stream';
 import Decimal from 'decimal.js';
 import { Company } from '../companies/entities/company.entity';
+import {
+  currencyCode,
+  formatMoneyIn,
+  minorUnits,
+} from '../../common/utils/currency-format';
 import { Employee } from './entities/employee.entity';
 import { PayrollItem } from './entities/payroll-item.entity';
 import { PayrollRun } from './entities/payroll-run.entity';
@@ -85,8 +90,59 @@ export function amountInWordsPKR(value: Decimal.Value): string {
   return `Rupees ${rupeeWords}${paisaWords} Only`;
 }
 
-const fmt = (v: Decimal.Value) =>
-  `Rs ${new Decimal(v).toNumber().toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** Lakh/crore grouping is read in these currencies; elsewhere thousand/million/billion. */
+const SOUTH_ASIAN = new Set(['PKR', 'INR', 'BDT', 'NPR', 'LKR']);
+
+/**
+ * The payslip's "amount in words", in the company's home currency.
+ *
+ *   PKR  Rupees Ninety-Five Thousand Eight Hundred Thirty-Three Only
+ *        (unchanged — the Pakistani payslip convention, amountInWordsPKR)
+ *   AED  AED One Million Two Hundred Fifty Thousand and 50/100 Only
+ *        (the cheque convention used internationally: minor units as /100)
+ */
+export function amountInWords(
+  value: Decimal.Value,
+  currency?: string | null,
+): string {
+  const code = currencyCode(currency);
+  if (code === 'PKR') return amountInWordsPKR(value);
+  const digits = minorUnits(code);
+  const amount = new Decimal(value).abs();
+  let whole = amount.floor().toNumber();
+  const minor = amount
+    .minus(amount.floor())
+    .times(10 ** digits)
+    .toDecimalPlaces(0)
+    .toNumber();
+
+  const parts: string[] = [];
+  if (SOUTH_ASIAN.has(code)) {
+    const crore = Math.floor(whole / 10_000_000);
+    whole %= 10_000_000;
+    const lakh = Math.floor(whole / 100_000);
+    whole %= 100_000;
+    if (crore) parts.push(`${upToNineNinetyNine(crore)} Crore`);
+    if (lakh) parts.push(`${upToNinetyNine(lakh)} Lakh`);
+  } else {
+    const billion = Math.floor(whole / 1_000_000_000);
+    whole %= 1_000_000_000;
+    const million = Math.floor(whole / 1_000_000);
+    whole %= 1_000_000;
+    if (billion) parts.push(`${upToNineNinetyNine(billion)} Billion`);
+    if (million) parts.push(`${upToNineNinetyNine(million)} Million`);
+  }
+  const thousand = Math.floor(whole / 1_000);
+  whole %= 1_000;
+  if (thousand) parts.push(`${upToNineNinetyNine(thousand)} Thousand`);
+  if (whole) parts.push(upToNineNinetyNine(whole));
+  const words = parts.length ? parts.join(' ') : 'Zero';
+  const fraction =
+    digits > 0 && minor > 0
+      ? ` and ${String(minor).padStart(digits, '0')}/${10 ** digits}`
+      : '';
+  return `${code} ${words}${fraction} Only`;
+}
 
 interface PayslipInput {
   company: Company;
@@ -147,6 +203,10 @@ export class PayslipPdfService {
 
   render(input: PayslipInput): Readable {
     const { company, employee, run, item } = input;
+    // Every figure on the slip is in the company's home currency.
+    const currency = company.homeCurrency;
+    const fmt = (v: Decimal.Value) =>
+      formatMoneyIn(currency, new Decimal(v).toNumber());
     const doc = new PDFDocument({ margin: 40, size: 'A4' });
     const L = 40,
       R = 555,
@@ -243,7 +303,10 @@ export class PayslipPdfService {
         .fontSize(9)
         .fillColor(INK)
         .text(title, x + 8, y + 6)
-        .text('AMOUNT (PKR)', x, y + 6, { width: colW - 8, align: 'right' });
+        .text(`AMOUNT (${currencyCode(currency)})`, x, y + 6, {
+          width: colW - 8,
+          align: 'right',
+        });
       let ry = y + headH;
       for (const line of lines) {
         doc
@@ -304,7 +367,7 @@ export class PayslipPdfService {
       .font('Helvetica-Oblique')
       .fontSize(9.5)
       .fillColor(MUTED)
-      .text(`Amount in words: ${amountInWordsPKR(item.net)}`, L, y, {
+      .text(`Amount in words: ${amountInWords(item.net, currency)}`, L, y, {
         width: W,
       });
 

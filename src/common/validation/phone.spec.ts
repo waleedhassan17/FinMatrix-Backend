@@ -2,10 +2,12 @@ import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import { IsOptional, IsString } from 'class-validator';
 import {
-  IsPkPhone,
+  IsPhone,
   isPkLandline,
   isPkMobile,
+  isValidPhone,
   isValidPkPhone,
+  normalizePhoneInput,
   normalizePkPhone,
 } from './phone';
 
@@ -84,14 +86,14 @@ describe('isValidPkPhone', () => {
 class MobileDto {
   @IsOptional()
   @IsString()
-  @IsPkPhone()
+  @IsPhone()
   phone?: string;
 }
 
 class CompanyPhoneDto {
   @IsOptional()
   @IsString()
-  @IsPkPhone({ allowLandline: true })
+  @IsPhone({ allowLandline: true })
   phone?: string;
 }
 
@@ -104,7 +106,7 @@ const runPipe = async <T extends object>(
   return { instance, errors };
 };
 
-describe('@IsPkPhone', () => {
+describe('@IsPhone', () => {
   it.each([
     '03124890176',
     '+923124890176',
@@ -129,7 +131,7 @@ describe('@IsPkPhone', () => {
     const { errors } = await runPipe(MobileDto, { phone: '12345' });
     expect(errors).toHaveLength(1);
     expect(Object.values(errors[0].constraints ?? {})[0]).toContain(
-      'valid Pakistani mobile number',
+      'valid mobile number with its country code',
     );
   });
 
@@ -150,7 +152,38 @@ describe('@IsPkPhone', () => {
     const { errors } = await runPipe(CompanyPhoneDto, { phone: '12345' });
     expect(errors).toHaveLength(1);
     expect(Object.values(errors[0].constraints ?? {})[0]).toContain(
-      'valid Pakistani phone number',
+      'valid phone number with its country code',
     );
+  });
+});
+
+describe('numbers from other countries', () => {
+  it('normalizePhoneInput reads 00 as the international prefix', () => {
+    expect(normalizePhoneInput('00971501234567')).toBe('+971501234567');
+    expect(normalizePhoneInput('+1 (415) 555-2671')).toBe('+14155552671');
+    // A bare local 0… is still read as Pakistani, so older app builds work.
+    expect(normalizePhoneInput('0312-4890176')).toBe('+923124890176');
+  });
+
+  it('isValidPhone keeps the Pakistani rules for +92 and E.164 for the rest', () => {
+    expect(isValidPhone('+971501234567')).toBe(true);
+    expect(isValidPhone('+14155552671')).toBe(true);
+    expect(isValidPhone('+447911123456')).toBe(true);
+    expect(isValidPhone('+924235761234')).toBe(false); // PK landline, mobile field
+    expect(isValidPhone('+924235761234', true)).toBe(true);
+    expect(isValidPhone('+0123456789')).toBe(false);
+    expect(isValidPhone('+1234')).toBe(false);
+    expect(isValidPhone('12345')).toBe(false);
+  });
+
+  it.each([
+    ['+971 50 123 4567', '+971501234567'],
+    ['+1 415 555 2671', '+14155552671'],
+    ['+44 7911 123456', '+447911123456'],
+    ['0044 7911 123456', '+447911123456'],
+  ])('@IsPhone accepts %s as %s', async (input, stored) => {
+    const { instance, errors } = await runPipe(MobileDto, { phone: input });
+    expect(errors).toHaveLength(0);
+    expect(instance.phone).toBe(stored);
   });
 });

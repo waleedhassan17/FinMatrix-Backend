@@ -833,7 +833,9 @@ export class TrialService {
       }
     }
     const digits = ids.phone.replace(/\D/g, ''); // 923001234567
-    const local = `0${digits.slice(2)}`; // 03001234567
+    // Older Pakistani rows may hold the local form (03001234567). Other
+    // countries were only ever stored in E.164, so their digits are enough.
+    const local = ids.phone.startsWith('+92') ? `0${digits.slice(2)}` : digits;
     const flagged: Array<{ kind: string }> = await em.query(
       `SELECT 'company' AS kind FROM companies
         WHERE id <> $1

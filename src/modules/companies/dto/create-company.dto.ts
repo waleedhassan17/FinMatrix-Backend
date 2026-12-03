@@ -9,14 +9,16 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsTimeZone,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { IsPkPhone } from '../../../common/validation/phone';
+import { IsPhone } from '../../../common/validation/phone';
 
 export const LEGAL_STRUCTURES = [
   'sole_proprietor',
@@ -75,14 +77,15 @@ export class CreateCompanyDto {
   address?: AddressDto;
 
   @ApiPropertyOptional({
-    example: '042-35761234',
+    example: '+97141234567',
     description:
-      'Pakistani mobile or landline. Accepts local (042-35761234, 03124890176) ' +
-      'and international (+92…) forms; stored as +92XXXXXXXXXX.',
+      'Phone from any country, with its country code (+97141234567). ' +
+      'Pakistani local forms (042-35761234, 03124890176) are also accepted. ' +
+      'Stored as E.164.',
   })
   @IsOptional()
   @IsString()
-  @IsPkPhone({ allowLandline: true })
+  @IsPhone({ allowLandline: true })
   phone?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsEmail() email?: string;
@@ -114,11 +117,44 @@ export class CreateCompanyDto {
   @IsIn(ACCOUNTING_METHODS as unknown as string[])
   accountingMethod?: string;
 
-  @ApiPropertyOptional({ example: 'PKR' })
+  @ApiPropertyOptional({
+    example: 'AED',
+    description:
+      'ISO 4217 code of the currency the books are kept in. Defaults to PKR. ' +
+      'Cannot change once the company has posted transactions.',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsString()
+  @Matches(/^[A-Z]{3}$/, {
+    message: 'Home currency must be a 3-letter ISO 4217 code, e.g. USD',
+  })
+  homeCurrency?: string;
+
+  @ApiPropertyOptional({
+    example: 'Asia/Dubai',
+    description:
+      'IANA time zone the business trades in. Sets which calendar day a ' +
+      'posting lands on. Defaults to Asia/Karachi.',
+  })
   @IsOptional()
   @IsString()
-  @MaxLength(8)
-  homeCurrency?: string;
+  @MaxLength(64)
+  @IsTimeZone({ message: 'Choose a valid time zone, e.g. Asia/Dubai' })
+  timezone?: string;
+
+  @ApiPropertyOptional({
+    example: 'TRN',
+    description:
+      "What the country calls the business's tax registration number " +
+      '(NTN, TRN, VAT number, EIN…). Defaults to NTN.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  taxIdLabel?: string;
 
   @ApiPropertyOptional({ description: 'URL or base64 logo string' })
   @IsOptional()

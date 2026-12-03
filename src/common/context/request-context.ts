@@ -5,6 +5,10 @@ import { AuthenticatedUser } from '../decorators/current-user.decorator';
 export type AuditRequest = Request & {
   user?: AuthenticatedUser;
   companyId?: string | null;
+  /** The company's IANA time zone (company_settings.timezone), set by CompanyGuard. */
+  businessTimezone?: string | null;
+  /** The company's home currency (companies.home_currency), set by CompanyGuard. */
+  homeCurrency?: string | null;
 };
 
 export interface RequestContext {
@@ -50,4 +54,21 @@ export function currentActor(): {
     ipAddress: req.ip ?? null,
     userAgent: (req.headers?.['user-agent'] as string | undefined) ?? null,
   };
+}
+
+/**
+ * The time zone of the company the in-flight request acts for, or null outside
+ * a request (cron jobs, workers, seeds) or before CompanyGuard has run.
+ * business-date.util reads it so "today" is the company's own calendar day.
+ */
+export function currentBusinessTimezone(): string | null {
+  return storage.getStore()?.req.businessTimezone ?? null;
+}
+
+/**
+ * The home currency (ISO 4217) of the company the in-flight request acts for,
+ * or null outside a request. Report text that names amounts reads it.
+ */
+export function currentHomeCurrency(): string | null {
+  return storage.getStore()?.req.homeCurrency ?? null;
 }

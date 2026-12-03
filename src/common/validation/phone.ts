@@ -1,7 +1,15 @@
 // ═══════════════════════════════════════════════════════
-// FinMatrix — Pakistani phone validation + normalisation
+// FinMatrix — Phone validation + normalisation (any country)
 // ═══════════════════════════════════════════════════════
-// THE single source of truth for phone rules. Previously the regex
+// THE single source of truth for phone rules.
+//
+// FinMatrix serves businesses in any country. Every number is stored in
+// E.164 (+<country code><number>). Pakistani numbers keep the strict
+// mobile/landline rules below; any other country's number is accepted when
+// it is valid E.164 (the clients build it from a dial-code picker). A bare
+// local form with a leading 0 is still read as Pakistani, so older app
+// builds that send 0312… keep working.
+// Previously the regex
 // (/^\+92-\d{2,3}-\d{7}$/) and its error message were duplicated across
 // SignupDto and CreateCompanyDto, and demanded the dashed +92-XXX-XXXXXXX
 // form — which rejected every way a Pakistani user actually types their
@@ -84,45 +92,76 @@ export const PK_MOBILE_MESSAGE =
 export const PK_PHONE_MESSAGE =
   'Enter a valid Pakistani phone number (e.g. 0312 3456789 or 042 35761234)';
 
+/** Any country's number: "+", then 7-15 digits, never starting with 0. */
+export const E164 = /^\+[1-9]\d{6,14}$/;
+
 /**
- * Normalise-then-validate a Pakistani phone field.
+ * Reduce what the user typed to E.164. Like normalizePkPhone, plus the
+ * international dialling prefix: "00 971 50…" is "+971 50…" (normalizePkPhone
+ * would read that leading 0 as a Pakistani trunk prefix).
+ */
+export function normalizePhoneInput(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const stripped = raw.replace(/[\s\-().]/g, '');
+  if (stripped === '') return undefined;
+  if (/^00[1-9]\d+$/.test(stripped)) return `+${stripped.slice(2)}`;
+  return normalizePkPhone(stripped);
+}
+
+/**
+ * True for a canonical number from any country. +92 numbers must pass the
+ * Pakistani rules (mobile only, unless landlines are allowed); other
+ * countries' numbers must be E.164 — mobile and landline cannot be told
+ * apart without per-country tables, so both are accepted.
+ */
+export function isValidPhone(value: string, allowLandline = false): boolean {
+  if (value.startsWith('+92')) return isValidPkPhone(value, allowLandline);
+  return E164.test(value);
+}
+
+export const MOBILE_MESSAGE =
+  'Enter a valid mobile number with its country code (e.g. +44 7911 123456 or 0300 1234567)';
+
+export const PHONE_MESSAGE =
+  'Enter a valid phone number with its country code (e.g. +971 4 123 4567 or 042 35761234)';
+
+/**
+ * Normalise-then-validate a phone field, from any country.
  *
  * The `@Transform` runs during `plainToInstance`, i.e. BEFORE validation
  * (the global ValidationPipe in main.ts uses `transform: true`), so the
  * validator only ever sees the canonical form and the entity is persisted
  * canonically without any service-layer change.
  *
- * @param opts.allowLandline accept landlines too — used for COMPANY phones,
- *   which are legitimately landlines (the repo's own seed data uses
- *   +92-42-35761234). User/personnel phones stay mobile-only.
+ * @param opts.allowLandline accept Pakistani landlines too — used for COMPANY
+ *   phones, which legitimately are landlines (the repo's own seed data uses
+ *   +92-42-35761234). Pakistani user/personnel phones stay mobile-only.
  */
-export function IsPkPhone(
+export function IsPhone(
   opts: { allowLandline?: boolean } = {},
   validationOptions?: ValidationOptions,
 ): PropertyDecorator {
   const allowLandline = opts.allowLandline ?? false;
+  const message = allowLandline ? PHONE_MESSAGE : MOBILE_MESSAGE;
 
   return applyDecorators(
-    Transform(({ value }) => normalizePkPhone(value)),
+    Transform(({ value }) => normalizePhoneInput(value)),
     (target: object, propertyName: string | symbol) => {
       registerDecorator({
-        name: 'isPkPhone',
+        name: 'isPhone',
         target: target.constructor,
         propertyName: propertyName as string,
-        options: {
-          message: allowLandline ? PK_PHONE_MESSAGE : PK_MOBILE_MESSAGE,
-          ...validationOptions,
-        },
+        options: { message, ...validationOptions },
         validator: {
           validate(value: unknown): boolean {
             // `undefined` is left to @IsOptional()/@IsNotEmpty() to judge.
             if (value === undefined || value === null) return true;
             return (
-              typeof value === 'string' && isValidPkPhone(value, allowLandline)
+              typeof value === 'string' && isValidPhone(value, allowLandline)
             );
           },
           defaultMessage(_args: ValidationArguments): string {
-            return allowLandline ? PK_PHONE_MESSAGE : PK_MOBILE_MESSAGE;
+            return message;
           },
         },
       });

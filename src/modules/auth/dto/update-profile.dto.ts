@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
-import { IsPkPhone } from '../../../common/validation/phone';
+import { IsPhone } from '../../../common/validation/phone';
 
 /**
  * The signed-in user's own profile, as the My account page edits it.
@@ -23,13 +23,14 @@ export class UpdateProfileDto {
   displayName!: string;
 
   @ApiPropertyOptional({
-    example: '03124890176',
+    example: '+447911123456',
     description:
-      'Pakistani mobile, any common format; stored as +923XXXXXXXXX. ' +
+      'Mobile number from any country, with its country code (a Pakistani ' +
+      'local 03… form is also accepted); stored as E.164. ' +
       'Omitted or blank removes the phone on file.',
   })
   @IsOptional()
   @IsString()
-  @IsPkPhone()
+  @IsPhone()
   phone?: string;
 }

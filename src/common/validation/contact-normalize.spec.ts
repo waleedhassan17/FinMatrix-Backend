@@ -43,6 +43,14 @@ describe('normalizePhone', () => {
     expect(normalizePhone('0092 42 35761234')).toBe('+924235761234');
   });
 
+  it('accepts other countries in E.164, however they were typed', () => {
+    expect(normalizePhone('+1 (415) 555-2671')).toBe('+14155552671');
+    expect(normalizePhone('0014155552671')).toBe('+14155552671');
+    expect(normalizePhone('+971 50 123 4567')).toBe('+971501234567');
+    expect(normalizePhone('00971501234567')).toBe('+971501234567');
+    expect(normalizePhone('+44 20 7946 0958')).toBe('+442079460958');
+  });
+
   it('returns null rather than storing something that is not a number', () => {
     for (const bad of [
       '',
@@ -52,8 +60,8 @@ describe('normalizePhone', () => {
       '12345',
       '0300123456', // one digit short
       '030012345678', // one digit long
-      '+14155552671', // another country
-      '001415555267', // another country via 00
+      '+0123456789', // no country code starts with 0
+      '+1234', // too short for any country
       '+92',
       '0',
     ]) {
