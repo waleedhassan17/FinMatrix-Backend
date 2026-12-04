@@ -14,7 +14,10 @@ import {
   effectiveCompanyStatus,
   normalizeCompanyStatus,
 } from '../utils/company-status.util';
-import { RIDER_SEAT_LOCKED_MESSAGE } from '../../modules/delivery-personnel/rider-seats';
+import {
+  RIDER_DEACTIVATED_MESSAGE,
+  RIDER_SEAT_LOCKED_MESSAGE,
+} from '../../modules/delivery-personnel/rider-seats';
 import { assertEmailVerified } from '../utils/email-verified.util';
 
 /**
@@ -61,8 +64,9 @@ export class CompanyGuard implements CanActivate {
     // admin kept admin, until the token (and every refresh of it) expired.
     //
     // Riders also carry their seat status: a rider the plan no longer covers
-    // (`plan_locked`, see delivery-personnel/rider-seats.ts) is refused on
-    // every request, not only at sign-in. Still one query per request.
+    // (`plan_locked`, see delivery-personnel/rider-seats.ts) or the owner has
+    // deactivated (`inactive`) is refused on every request, not only at
+    // sign-in. Still one query per request.
     const isRider = req.user?.role === 'delivery';
     const companyColumns = `c.status, c.subscription_plan, c.subscription_expiry_date,
                   c.subscription_status, c.is_trial, c.trial_converted_at,
@@ -192,6 +196,15 @@ export class CompanyGuard implements CanActivate {
       throw new ForbiddenException({
         code: 'RIDER_SEAT_LOCKED',
         message: RIDER_SEAT_LOCKED_MESSAGE,
+      });
+    }
+    // A rider deactivated while signed in stops at their next request, not
+    // when their access token happens to expire. The app signs them out with
+    // this message, as it does for a locked seat.
+    if (isRider && row?.rider_status === 'inactive') {
+      throw new ForbiddenException({
+        code: 'RIDER_DEACTIVATED',
+        message: RIDER_DEACTIVATED_MESSAGE,
       });
     }
 

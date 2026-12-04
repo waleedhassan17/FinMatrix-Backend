@@ -124,6 +124,11 @@ async function main() {
   });
   const token0 = data(signup)?.tokens?.accessToken;
   const userId = data(signup)?.user?.id;
+  // Creating a company needs a verified email (EMAIL_NOT_VERIFIED otherwise),
+  // and the suite has no inbox to click the link from.
+  await pg.query(`UPDATE users SET is_email_verified = true WHERE id = $1`, [
+    userId,
+  ]);
   const createCo = await req('POST', '/companies', {
     token: token0,
     json: { name: `QA Books ${Date.now()}`, industry: 'Retail' },
@@ -140,9 +145,6 @@ async function main() {
       endDate: new Date(Date.now() + 365 * 86_400_000).toISOString(),
     },
   });
-  await pg.query(`UPDATE users SET is_email_verified = true WHERE id = $1`, [
-    userId,
-  ]);
   await pg.query(
     `UPDATE companies SET sales_tax_registered = true, subscription_plan = 'standard' WHERE id = $1`,
     [cid],
@@ -905,6 +907,8 @@ async function main() {
     await req('POST', '/delivery-personnel', {
       ...A,
       json: {
+        // Riders sign in with a username the owner sets; email is optional.
+        username: `acct_rider_${Date.now()}`,
         email: `acct_rider_${Date.now()}@qa.local`,
         password: 'Rider@123',
         name: 'Acct Rider',

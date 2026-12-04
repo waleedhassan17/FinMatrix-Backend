@@ -88,6 +88,36 @@ describe('CompanyGuard', () => {
     expect(query.mock.calls[0][1]).toEqual(['c1', 'u1']);
   });
 
+  it('refuses a rider whose seat the plan no longer covers', async () => {
+    await expect(
+      run(
+        { role: 'delivery' },
+        {
+          ...activeCompany,
+          member_role: 'delivery',
+          rider_status: 'plan_locked',
+        },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'RIDER_SEAT_LOCKED' } });
+  });
+
+  it('refuses a rider the owner has deactivated, on their next request', async () => {
+    await expect(
+      run(
+        { role: 'delivery' },
+        { ...activeCompany, member_role: 'delivery', rider_status: 'inactive' },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'RIDER_DEACTIVATED' } });
+  });
+
+  it('admits a rider on leave: leave stops new work, not sign-in', async () => {
+    const { result } = await run(
+      { role: 'delivery' },
+      { ...activeCompany, member_role: 'delivery', rider_status: 'on_leave' },
+    );
+    expect(result).toBe(true);
+  });
+
   it('still refuses a company that is not active', async () => {
     await expect(
       run({}, { ...activeCompany, status: 'inactive', member_role: 'admin' }),

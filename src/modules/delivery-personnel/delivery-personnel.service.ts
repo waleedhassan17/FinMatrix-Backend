@@ -27,6 +27,7 @@ import {
   riderSeatLimit,
 } from '../billing/plan-config';
 import { OperationalAuditService } from '../../common/audit/operational-audit.service';
+import { revokeRefreshTokens } from '../../common/utils/session-revocation.util';
 import { pagedResponse } from '../../common/utils/paged-response.util';
 
 @Injectable()
@@ -246,13 +247,26 @@ export class DeliveryPersonnelService {
     // on leave, or paused by the plan). Without this check, deactivating and
     // reactivating riders walked straight past the plan's limit. It is also
     // how an owner swaps seats: deactivate one rider, then activate another.
+    const deactivating =
+      dto.status === 'inactive' && previousStatus !== 'inactive';
     const saved =
       dto.status === 'active' && previousStatus !== 'active'
         ? await this.dataSource.transaction(async (em) => {
             await this.assertSeatAvailable(em, companyId);
             return em.getRepository(DeliveryPersonnelProfile).save(p);
           })
-        : await this.repo.save(p);
+        : deactivating
+          ? await this.dataSource.transaction(async (em) => {
+              const row = await em
+                .getRepository(DeliveryPersonnelProfile)
+                .save(p);
+              // Deactivating blocks sign-in (AuthService, CompanyGuard); the
+              // sessions already open end with it, so no refresh can mint a
+              // token for a rider who is off the team.
+              await revokeRefreshTokens(em, userId);
+              return row;
+            })
+          : await this.repo.save(p);
     if (dto.status && dto.status !== previousStatus) {
       await this.audit.record({
         companyId,
@@ -389,9 +403,11 @@ export class DeliveryPersonnelService {
   }
 
   /**
-   * Re-issue the rider's password and hand it back once, for the creator to
-   * pass on. This is the only recovery path: a rider account has no inbox and
-   * no self-service reset (see AuthService.forgotPassword).
+   * Re-issue the rider's password and hand it back for the owner to pass on.
+   * A rider account has no inbox and no self-service reset (see
+   * AuthService.forgotPassword), so this and revealCredential below are how a
+   * forgotten one is recovered. The new password is stored in the vault like
+   * the first, so it can be shown again; the rider's open sessions end.
    */
   async resetPassword(companyId: string, userId: string, actorUserId?: string) {
     const p = await this.getById(companyId, userId);
@@ -407,6 +423,10 @@ export class DeliveryPersonnelService {
         password,
         actorUserId,
       );
+      // A reset usually means someone else has the old password: the sessions
+      // signed in with it must not outlive it. Both clients tell the owner the
+      // rider is signed out; the staff reset already does this.
+      await revokeRefreshTokens(em, p.userId);
     });
 
     await this.audit.record({

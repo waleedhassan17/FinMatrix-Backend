@@ -163,3 +163,11 @@ export async function assertRiderAssignable(
 /** Shown to a locked rider at sign-in and on any request CompanyGuard stops. */
 export const RIDER_SEAT_LOCKED_MESSAGE =
   "Your company's current plan doesn't include your rider seat right now. Ask your manager to upgrade the plan or reassign seats.";
+
+/**
+ * Shown to a deactivated rider at sign-in and on any request CompanyGuard
+ * stops. Both clients promise the owner that deactivating "blocks sign-in";
+ * this is what keeps that promise.
+ */
+export const RIDER_DEACTIVATED_MESSAGE =
+  'Your rider account has been deactivated. Ask your manager to reactivate it.';

@@ -38,7 +38,10 @@ import { UserRole } from '../../types';
 import { MailService } from '../mail/mail.service';
 import { computeFeatures } from '../../common/features/feature-map';
 import { getPlanConfig, normalizePlan } from '../billing/plan-config';
-import { RIDER_SEAT_LOCKED_MESSAGE } from '../delivery-personnel/rider-seats';
+import {
+  RIDER_DEACTIVATED_MESSAGE,
+  RIDER_SEAT_LOCKED_MESSAGE,
+} from '../delivery-personnel/rider-seats';
 import {
   allocateRiderUsername,
   buildRiderUsernameBase,
@@ -449,6 +452,12 @@ export class AuthService implements OnModuleInit {
     // but may not work until a seat frees up (rider-seats.ts). Refused here so
     // the app shows why at the door, rather than issuing a token every request
     // of which CompanyGuard would then refuse.
+    //
+    // A rider the owner deactivated is refused the same way. Deactivating used
+    // to change only the profile's status, so a "deactivated" rider kept
+    // signing in, although both clients tell the owner it blocks sign-in.
+    // Checked after the password, as the seat is: the reason is told only to
+    // someone who has proved they hold the account.
     if (role === 'delivery' && companyId) {
       const seat: Array<{ status: string }> = await this.dataSource.query(
         `SELECT status FROM delivery_personnel_profiles
@@ -460,6 +469,13 @@ export class AuthService implements OnModuleInit {
         throw new ForbiddenException({
           code: 'RIDER_SEAT_LOCKED',
           message: RIDER_SEAT_LOCKED_MESSAGE,
+        });
+      }
+      if (seat[0]?.status === 'inactive') {
+        this.logger.warn(`Login blocked (rider deactivated): ${identifier}`);
+        throw new ForbiddenException({
+          code: 'RIDER_DEACTIVATED',
+          message: RIDER_DEACTIVATED_MESSAGE,
         });
       }
     }

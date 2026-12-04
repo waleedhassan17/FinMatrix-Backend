@@ -483,8 +483,24 @@ describe('AuthService', () => {
       expect(jwtMock.signAsync).not.toHaveBeenCalled();
     });
 
+    it('refuses a rider the owner has deactivated, before any token is issued', async () => {
+      dataSourceQuery.mockResolvedValue([{ status: 'inactive' }]);
+      await expect(
+        signInAs('delivery', { portal: 'delivery' }),
+      ).rejects.toMatchObject({
+        response: { code: 'RIDER_DEACTIVATED' },
+      });
+      expect(jwtMock.signAsync).not.toHaveBeenCalled();
+    });
+
     it('admits an active rider', async () => {
       dataSourceQuery.mockResolvedValue([{ status: 'active' }]);
+      const res = await signInAs('delivery', { portal: 'delivery' });
+      expect(res.tokens.accessToken).toBeTruthy();
+    });
+
+    it('admits a rider on leave: leave stops new work, not sign-in', async () => {
+      dataSourceQuery.mockResolvedValue([{ status: 'on_leave' }]);
       const res = await signInAs('delivery', { portal: 'delivery' });
       expect(res.tokens.accessToken).toBeTruthy();
     });

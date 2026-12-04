@@ -8,7 +8,7 @@
  *   2. Role isolation: a delivery token is rejected (403) by admin and
  *      financial endpoints.
  *   3. Cross-tenant isolation: company B cannot read company A's records.
- *   4. Personnel plan limit (Free = 1) with the upgrade message.
+ *   4. Personnel plan limit (a one-seat plan) with the upgrade message.
  *   5. Proof-of-delivery photo: uploaded, stored durably (Postgres bytea /
  *      Cloudinary — never dyno disk), streamed back byte-identical through
  *      the auth-gated endpoint, invisible to other tenants; approval loop
@@ -105,6 +105,11 @@ async function signupApprovedAdmin(pg: any, superToken: string, tag: string) {
   });
   const token0 = data(signup)?.tokens?.accessToken;
   const userId = data(signup)?.user?.id;
+  // Creating a company needs a verified email (EMAIL_NOT_VERIFIED otherwise),
+  // and the suite has no inbox to click the link from.
+  await pg.query(`UPDATE users SET is_email_verified = true WHERE id = $1`, [
+    userId,
+  ]);
   const createCo = await req('POST', '/companies', {
     token: token0,
     json: { name: `QA ${tag} Co ${Date.now()}`, industry: 'Retail' },
@@ -121,9 +126,6 @@ async function signupApprovedAdmin(pg: any, superToken: string, tag: string) {
       endDate: new Date(Date.now() + 365 * 86_400_000).toISOString(),
     },
   });
-  await pg.query(`UPDATE users SET is_email_verified = true WHERE id = $1`, [
-    userId,
-  ]);
   const relogin = await req('POST', '/auth/signin', {
     json: { email, password: 'Qa@12345' },
   });
@@ -302,12 +304,14 @@ async function main() {
     customerId,
   ]);
 
-  // ── 4. Personnel plan limit (Free = 1) ─────────────────────────────────
+  // ── 4. Personnel plan limit (a one-seat plan) ──────────────────────────
   console.log('\n— Personnel plan limit');
   const rider1 = await req('POST', '/delivery-personnel', {
     token: A.token,
     companyId: A.companyId,
     json: {
+      // Riders sign in with a username the owner sets; email is optional.
+      username: `rider1_${Date.now()}`,
       email: `rider1_${Date.now()}@qa.local`,
       password: 'Rider@123',
       name: 'Rider One',
@@ -318,22 +322,29 @@ async function main() {
   const rider1Email = data(rider1)?.email;
   check('rider 1 created', rider1.status === 201 && !!rider1Id, rider1.body);
 
+  // The approved plan has ten seats, and this billing-disabled build uncaps
+  // `free`, so the trial is the plan with one seat to run into.
+  await pg.query(
+    `UPDATE companies SET subscription_plan = 'warehouse_trial' WHERE id = $1`,
+    [A.companyId],
+  );
   const rider2Blocked = await req('POST', '/delivery-personnel', {
     token: A.token,
     companyId: A.companyId,
     json: {
+      username: `rider2_${Date.now()}`,
       email: `rider2_${Date.now()}@qa.local`,
       password: 'Rider@123',
       name: 'Rider Two',
     },
   });
   check(
-    '2nd rider blocked on Free plan with upgrade message',
+    '2nd rider blocked on a one-seat plan, saying how to get more',
     rider2Blocked.status === 400 &&
       errCode(rider2Blocked) === 'DELIVERY_PERSONNEL_LIMIT_REACHED' &&
-      String(rider2Blocked.body?.error?.message ?? '')
-        .toLowerCase()
-        .includes('upgrade'),
+      /upgrade|subscribe/.test(
+        String(rider2Blocked.body?.error?.message ?? '').toLowerCase(),
+      ),
     rider2Blocked.body,
   );
 
@@ -347,6 +358,7 @@ async function main() {
     token: A.token,
     companyId: A.companyId,
     json: {
+      username: `rider2b_${Date.now()}`,
       email: `rider2b_${Date.now()}@qa.local`,
       password: 'Rider@123',
       name: 'Rider Two',
@@ -744,6 +756,15 @@ async function main() {
 
   // ── Personnel management flows ─────────────────────────────────────────
   console.log('\n— Personnel reset-password / deactivate (audited)');
+  const codeOf = (r: Res) => r.body?.error?.code ?? r.body?.code;
+  // A session the rider holds before the reset: the reset must end it.
+  const preReset = await signin(rider2Email, 'Rider@123');
+  const preResetRefresh = data(preReset)?.tokens?.refreshToken;
+  check(
+    'rider 2 holds a session before the reset',
+    !!preResetRefresh,
+    preReset.status,
+  );
   const reset = await req(
     'POST',
     `/delivery-personnel/${rider2Id}/reset-password`,
@@ -766,6 +787,27 @@ async function main() {
     !!data(reLogin)?.tokens?.accessToken,
     reLogin.status,
   );
+  const staleRefresh = await req('POST', '/auth/refresh-token', {
+    json: { refreshToken: preResetRefresh },
+  });
+  check(
+    'the reset signed out the session from before it (refresh refused)',
+    staleRefresh.status === 401,
+    staleRefresh.status,
+  );
+  // The owner forgot the password: it can be shown again, audited.
+  const shown = await req('GET', `/delivery-personnel/${rider2Id}/credential`, {
+    token: A.token,
+    companyId: A.companyId,
+  });
+  check(
+    'show password returns the password the reset issued',
+    shown.status === 200 &&
+      data(shown)?.username === creds?.username &&
+      data(shown)?.password === creds?.password,
+    { status: shown.status, username: data(shown)?.username },
+  );
+  const riderSession = data(reLogin)?.tokens;
 
   const deactivate = await req('PATCH', `/delivery-personnel/${rider2Id}`, {
     token: A.token,
@@ -777,14 +819,53 @@ async function main() {
     deactivate.status === 200,
     deactivate.body,
   );
+  // "Deactivate — blocks sign-in", as both clients tell the owner.
+  const deactivatedCall = await req('PATCH', '/delivery-personnel/location', {
+    token: riderSession?.accessToken,
+    companyId: A.companyId,
+    json: { lat: 31.52, lng: 74.35 },
+  });
+  check(
+    'a signed-in rider is stopped at their next request (RIDER_DEACTIVATED)',
+    deactivatedCall.status === 403 &&
+      codeOf(deactivatedCall) === 'RIDER_DEACTIVATED',
+    { status: deactivatedCall.status, code: codeOf(deactivatedCall) },
+  );
+  const deactivatedRefresh = await req('POST', '/auth/refresh-token', {
+    json: { refreshToken: riderSession?.refreshToken },
+  });
+  check(
+    'deactivating ended the rider session (refresh refused)',
+    deactivatedRefresh.status === 401,
+    deactivatedRefresh.status,
+  );
+  const deactivatedSignin = await signin(creds?.username, creds?.password);
+  check(
+    'a deactivated rider cannot sign in (RIDER_DEACTIVATED)',
+    deactivatedSignin.status === 403 &&
+      codeOf(deactivatedSignin) === 'RIDER_DEACTIVATED',
+    { status: deactivatedSignin.status, code: codeOf(deactivatedSignin) },
+  );
+  const reactivate = await req('PATCH', `/delivery-personnel/${rider2Id}`, {
+    token: A.token,
+    companyId: A.companyId,
+    json: { status: 'active' },
+  });
+  const backIn = await signin(creds?.username, creds?.password);
+  check(
+    'a reactivated rider signs in again',
+    reactivate.status === 200 && !!data(backIn)?.tokens?.accessToken,
+    { reactivate: reactivate.status, signin: backIn.status },
+  );
   const auditRows = await pg.query(
     `SELECT action FROM operational_audit_events WHERE company_id = $1 AND target_id = $2 ORDER BY created_at`,
     [A.companyId, rider2Id],
   );
   const actions = auditRows.rows.map((r: any) => r.action);
   check(
-    'audit trail recorded reset + deactivate',
+    'audit trail recorded reset + show + deactivate',
     actions.includes('personnel_password_reset') &&
+      actions.includes('personnel_credential_viewed') &&
       actions.includes('personnel_deactivated'),
     actions,
   );
