@@ -6,6 +6,7 @@ import * as ExcelJS from 'exceljs';
 import AdmZip from 'adm-zip';
 import { parseCsv } from '../../inventory/import/read-sheet';
 import { MigrationFileKind } from '../entities/migration-file.entity';
+import { decodeWindows1252 } from './windows-1252';
 
 /** One sheet (or CSV) as a grid of raw cells; exceljs values are kept as-is. */
 export interface SourceGrid {
@@ -144,7 +145,7 @@ export function decodeText(buffer: Buffer): string | null {
       .decode(buffer)
       .replace(/^\uFEFF/, '');
   } catch {
-    return new TextDecoder('windows-1252').decode(buffer);
+    return decodeWindows1252(buffer);
   }
 }
 

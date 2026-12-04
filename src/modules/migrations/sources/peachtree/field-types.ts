@@ -9,6 +9,7 @@
  * the floats themselves.
  */
 import Decimal from 'decimal.js';
+import { decodeWindows1252 } from '../../readers/windows-1252';
 
 export interface FieldDef {
   name: string;
@@ -38,15 +39,8 @@ export const FIELD_TYPE = {
 
 export type FieldValue = string | number | boolean | null;
 
-let cp1252: TextDecoder | null = null;
-function text(bytes: Buffer): string {
-  try {
-    cp1252 ??= new TextDecoder('windows-1252');
-    return cp1252.decode(bytes);
-  } catch {
-    return bytes.toString('latin1');
-  }
-}
+/** Peachtree writes its strings in Windows-1252 (see readers/windows-1252.ts). */
+const text = (bytes: Buffer): string => decodeWindows1252(bytes);
 
 /** A Btrieve DATE (day, month, u16 year) as YYYY-MM-DD; null when blank. */
 export function btrieveDate(b: Buffer, o: number): string | null {
